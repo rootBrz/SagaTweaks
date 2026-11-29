@@ -385,17 +385,27 @@ static HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9 *dev, const RECT *
         ProbeFrame();
     if (g_probe_draw)
         PdFrame();
-    if (g_log_fps) {
-        LARGE_INTEGER a, b;
-        HRESULT hr;
+    {
+        LONGLONG profile = ProfileStart(PROFILE_PRESENT);
 
-        QueryPerformanceCounter(&a);
-        hr = g_orig_present(dev, src, dst, wnd, dirty);
-        QueryPerformanceCounter(&b);
-        g_present_ticks += b.QuadPart - a.QuadPart;
-        return hr;
+        if (g_log_fps) {
+            LARGE_INTEGER a, b;
+            HRESULT hr;
+
+            QueryPerformanceCounter(&a);
+            hr = g_orig_present(dev, src, dst, wnd, dirty);
+            QueryPerformanceCounter(&b);
+            g_present_ticks += b.QuadPart - a.QuadPart;
+            ProfileStop(PROFILE_PRESENT, profile);
+            return hr;
+        }
+        {
+            HRESULT hr = g_orig_present(dev, src, dst, wnd, dirty);
+
+            ProfileStop(PROFILE_PRESENT, profile);
+            return hr;
+        }
     }
-    return g_orig_present(dev, src, dst, wnd, dirty);
 }
 
 static HRESULT STDMETHODCALLTYPE HookSetVSConst(IDirect3DDevice9 *dev, UINT start, const float *data, UINT count)
@@ -464,7 +474,8 @@ static void SyncModeTable(void)
 
 int RenderReady(void)
 {
-    return CameraCallsOk();
+    return CameraCallsOk() && Matches(0x006020D5u,
+                                      (const uint8_t[]){ 0x6A, 0x0A, 0xFF, 0x15, 0xAC, 0x10, 0x75, 0x00 }, 8);
 }
 
 static DWORD WINAPI EarlyHookThread(LPVOID param)
@@ -483,6 +494,9 @@ void RenderInstall(void)
 
     for (i = 0; i < CAMERA_CALLS; i++)
         PatchCall(k_camera_calls[i], CameraSet);
+    /* Sleep is stdcall: remove its argument push too, or every texture leaks four stack bytes. */
+    Log(WritePatch(0x006020D5u, (const uint8_t[]){ 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 }, 8) ?
+        "background texture Sleep removed, stack balanced" : "texture Sleep patch FAILED");
     /* the D3D9 device appears early; hook it from its own thread as soon as it exists */
     CreateThread(NULL, 0, EarlyHookThread, NULL, 0, NULL);
 }

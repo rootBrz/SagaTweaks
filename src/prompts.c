@@ -342,16 +342,21 @@ static int PadIsSony(int pad)
 
 static void UpdatePromptStyle(void)
 {
-    static DWORD last;
+    static DWORD connected;
+    DWORD changed;
     IDirect3DDevice9 *dev = *(IDirect3DDevice9 **)(ADDR_DEVICE_OBJECT + 4);
+    int i;
 
-    if (!last || GetTickCount() - last >= 2000) {     /* every 2 s, not every 120 frames (8 times a second at 1000 fps) */
-        int i;
-
-        last = TickNonZero();
-
-        for (i = 0; i < 16; i++)
-            g_sony[i] = PadIsSony(i);
+    changed = connected;
+    connected = 0;
+    for (i = 0; i < 16; i++) {
+        if (i < DEVICE_COUNT && *(const uint8_t *)(0x00917000u + 132 * i)) {
+            connected |= 1u << i;
+            if (!(changed & (1u << i)))
+                g_sony[i] = PadIsSony(i);
+        } else {
+            g_sony[i] = 0;
+        }
     }
     if (g_prompt_glyphs && !g_atlas_ready && !g_atlas_failed && dev && g_buttons_tex && *(uint8_t **)ADDR_BUTTONS_FONT) {
         BuildCombinedAtlas(dev);

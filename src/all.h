@@ -17,3 +17,8 @@
 #include "fixes.h"
 #include "config.h"
 #include "mods.h"
+#include "profile.h"
+#include "compiler.h"
+#include "area.h"
+#include "freeze.h"
+#include "laa.h"

@@ -207,37 +207,57 @@ static int OverridePath(const char *name, char path[256])
 static int __cdecl FileOpenHook(const char *name, int mode, int context, int flags)
 {
     char path[256];
+    LONGLONG profile = ProfileStart(PROFILE_FILE);
+    int result;
 
     if (mode == 0 && name && OverridePath(name, path))
-        return g_file_open(path, mode, 0, flags);
-    return g_file_open(name, mode, context, flags);
+        result = g_file_open(path, mode, 0, flags);
+    else
+        result = g_file_open(name, mode, context, flags);
+    ProfileStop(PROFILE_FILE, profile);
+    return result;
 }
 
 static int __cdecl FileReadHook(const char *name, char *out, int capacity)
 {
     char path[256];
+    LONGLONG profile = ProfileStart(PROFILE_FILE);
+    int result;
 
     if (name && OverridePath(name, path))
-        return g_file_read(path, out, capacity);
-    return g_file_read(name, out, capacity);
+        result = g_file_read(path, out, capacity);
+    else
+        result = g_file_read(name, out, capacity);
+    ProfileStop(PROFILE_FILE, profile);
+    return result;
 }
 
 static int __cdecl FileSizeHook(const char *name)
 {
     char path[256];
+    LONGLONG profile = ProfileStart(PROFILE_FILE);
+    int result;
 
     if (name && OverridePath(name, path))
-        return g_file_size(path);
-    return g_file_size(name);
+        result = g_file_size(path);
+    else
+        result = g_file_size(name);
+    ProfileStop(PROFILE_FILE, profile);
+    return result;
 }
 
 static int __attribute__((thiscall)) WavOpenHook(void *self, int archive, const char *name, int format)
 {
     char path[256];
+    LONGLONG profile = ProfileStart(PROFILE_WAV);
+    int result;
 
     if (name && OverridePath(name, path))
-        return g_wav_open(self, 0, path, format);
-    return g_wav_open(self, archive, name, format);
+        result = g_wav_open(self, 0, path, format);
+    else
+        result = g_wav_open(self, archive, name, format);
+    ProfileStop(PROFILE_WAV, profile);
+    return result;
 }
 
 int ModsReady(void)

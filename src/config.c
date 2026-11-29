@@ -4,6 +4,8 @@
  */
 #include "all.h"
 
+int g_fix_device_freezes = 1;
+
 /* Reads SagaTweaks.ini. Every key is optional. */
 void ConfigLoad(const char *ini)
 {
@@ -15,6 +17,7 @@ void ConfigLoad(const char *ini)
     INI_INT(g_skip_title, "SkipTitle", 1);
     INI_INT(g_skip_cutscenes, "SkipCutscenes", 1);
     INI_INT(g_hot_switch, "HotSwitchInput", 1);
+    INI_INT(g_fix_device_freezes, "FixDeviceFreezes", 1);
     INI_INT(g_start_button, "StartButton", 7);
     INI_INT(g_max_fps, "MaxFPS", 0);
     INI_INT(g_vsync, "VSync", 1);
@@ -27,6 +30,14 @@ void ConfigLoad(const char *ini)
     INI_INT(g_logic_hz, "LogicHz", 0);
     INI_INT(g_fix_contact, "FixContactVelocity", 1);
     INI_INT(g_fix_gameplay, "FixGameplayRates", 1);
+    INI_INT(g_fast_shader_compile, "FastShaderCompile", 1);
+    INI_INT(g_shader_cache, "ShaderCache", 1);
+    INI_INT(g_preload_all, "PreloadAllAreas", 1);
+    INI_INT(g_preload_mb, "PreloadMemoryMB", 512);
+    if (g_preload_mb < 64)
+        g_preload_mb = 64;
+    else if (g_preload_mb > 2048)
+        g_preload_mb = 2048;
     INI_INT(g_fix_hover_attack, "FixHoverAttack", 1);
     INI_INT(g_prompt_glyphs, "PromptGlyphs", 1);
     all = GetPrivateProfileIntA("SagaTweaks", "ButtonPrompts", 0, ini);
@@ -52,6 +63,7 @@ void ConfigLoad(const char *ini)
 
     /* debugging aids */
     INI_INT(g_log_fps, "LogFPS", 0);
+    INI_INT(g_profile, "Profile", 0);
     INI_INT(g_log_input, "LogInput", 0);
     INI_INT(g_probe_sweep, "ProbeSweep", 0);
     INI_INT(g_probe_hero, "ProbeHero", 0);

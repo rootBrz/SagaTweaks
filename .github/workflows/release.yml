@@ -36,7 +36,7 @@ jobs:
           { echo "release=$release"; echo "version=$v"; echo "tag=v$v"; } >> "$GITHUB_OUTPUT"
 
       - name: Install toolchain
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-mingw-w64-i686 p7zip-full
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-mingw-w64-i686 g++-mingw-w64-i686 p7zip-full
 
       - name: Build and package
         run: make dist

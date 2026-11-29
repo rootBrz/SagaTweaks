@@ -6,6 +6,8 @@
 FILE *g_log;
 
 void Log(const char *msg) { (void)msg; }
+LONGLONG ProfileStart(int slot) { (void)slot; return 0; }
+void ProfileStop(int slot, LONGLONG start) { (void)slot; (void)start; }
 int Matches(uintptr_t addr, const void *bytes, size_t len)
 {
     (void)addr; (void)bytes; (void)len;

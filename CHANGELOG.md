@@ -2,6 +2,15 @@
 
 Each release needs a `## <version>` section here matching `VERSION`. The release workflow publishes that section as the GitHub release notes and fails if it is missing.
 
+## 2.2
+
+- New: SagaTweaks creates a 4 GiB large-address-aware executable on first launch and installs it when the game closes. The original executable is backed up.
+- New: fixed periodic freezes caused by controller and device checks. Device lists now update in the background. `FixDeviceFreezes=0` disables this fix.
+- Credits: device-freeze fix adapted from [LEGO Games Freeze Fix](https://github.com/pooka-v1/lego-games-freeze-fix) by pooka-v1.
+- Performance: added a persistent shader cache and faster shader compilation, reducing loading and in-game shader stutter.
+- Performance: neighboring areas now preload into a 512 MiB pool, reducing area-boundary freezes and repeated loading. `PreloadAllAreas=0` restores the original behavior.
+- Fixed: stutter caused by background texture loading, character portraits, and controller-prompt detection.
+
 ## 2.1.2
 
 - Fixed: with the boot logos on, the opening quote ("A long time ago...") was stretched on widescreen.

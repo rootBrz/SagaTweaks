@@ -1536,7 +1536,12 @@ void FramerateGameFrame(int game, int *out)
     }
     if (g_fix_physics)
         JumpFix(*dt);
-    ((FrameFn)ADDR_FRAME_FUNC)(game, out);
+    {
+        LONGLONG profile = ProfileStart(PROFILE_GAME_UPDATE);
+
+        ((FrameFn)ADDR_FRAME_FUNC)(game, out);
+        ProfileStop(PROFILE_GAME_UPDATE, profile);
+    }
     if (g_probe_buttons)
         ButtonProbe(game, *dt);
     if (g_probe_lever)
@@ -1722,6 +1727,7 @@ static void PaceFrame(void)
 void FramerateFrame(void)
 {
     PaceFrame();
+    ProfileFrame();
     if (g_live_ini)
         LiveIniPoll();
     if (g_log_fps)

@@ -17,6 +17,8 @@
  *   mods.c       loose-file overrides from the game's mods folder
  *   util.c       logging and patching primitives
  *   texdump.c    debug texture dumper
+ *   freeze.cpp   WMI / DirectInput caches for device-change freezes
+ *   laa.c        first-run decrypted image and LAA patch
  *
  * The exe is SteamStub-packed, so .text is encrypted until the stub hands over to the real
  * entry point. The patch thread waits for the expected code bytes to show up before touching
@@ -56,7 +58,7 @@ static DWORD WINAPI PatchThread(LPVOID param)
     (void)param; /* wait for SteamStub to decrypt .text: the expected bytes must be there */
     for (tries = 0; tries < PATCH_WAIT_TRIES; tries++) {
         if (StartupReady() && FramerateReady() && WindowReady() && AspectReady() && RenderReady() && MenusReady() && InputReady() &&
-            PromptsReady() && ModsReady() && FixesReady() && Matches(ADDR_FRAME_CALL, k_frame_call_orig, sizeof k_frame_call_orig))
+            PromptsReady() && ModsReady() && FixesReady() && ProfileReady() && CompilerReady() && AreaReady() && Matches(ADDR_FRAME_CALL, k_frame_call_orig, sizeof k_frame_call_orig))
             break;
         Sleep(1);
     }
@@ -65,6 +67,8 @@ static DWORD WINAPI PatchThread(LPVOID param)
         return 0;
     }
 
+    LAAFirstRun();
+    FreezeInstall();
     ModsInstall();
     StartupInstall();
     FramerateInstall();
@@ -75,6 +79,9 @@ static DWORD WINAPI PatchThread(LPVOID param)
     InputInstall();
     PromptsInstall();
     FixesInstall();
+    CompilerInstall();
+    AreaInstall();
+    ProfileInstall();
     Log(PatchCall(ADDR_FRAME_CALL, FrameHook) ? "frame hook installed" : "frame hook FAILED");
     return 0;
 }
