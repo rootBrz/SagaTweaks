@@ -127,7 +127,7 @@ Single-player only changes; no online component. Use at your own risk.
 The version lives in `VERSION` and is embedded in the build (the log starts with `SagaTweaks <version>`).
 To release: add a `## <version>` section to `CHANGELOG.md`, bump `VERSION`, push to `main`. The
 `release` workflow builds `SagaTweaks.7z` and publishes it with that changelog section as the notes
-(a manual run of the workflow is a dry run). If the `NEXUSMODS_API_KEY` secret and the `NEXUSMODS_MOD_ID` / `NEXUSMODS_FILE_ID` variables are
+(a manual run is a dry run unless its `publish` input is true). If the `NEXUSMODS_API_KEY` secret and the `NEXUSMODS_MOD_ID` / `NEXUSMODS_FILE_ID` variables are
 set, the same archive is also uploaded to Nexus Mods.
 
 ## Credits
