@@ -9,3 +9,4 @@ void AreaInstall(void);
 int __cdecl AreaLoad(void);
 int __cdecl AreaActivate(void);
 int __cdecl AreaCleanup(void);
+void AreaFrame(void);

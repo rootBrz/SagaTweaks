@@ -2,6 +2,10 @@
 
 Each release needs a `## <version>` section here matching `VERSION`. The release workflow publishes that section as the GitHub release notes and fails if it is missing.
 
+## 2.2.1
+
+- Fixed: regression that caused crash on load in 2.2
+
 ## 2.2
 
 - New: SagaTweaks creates a 4 GiB large-address-aware executable on first launch and installs it when the game closes. The original executable is backed up.
