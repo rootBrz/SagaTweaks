@@ -2,6 +2,10 @@
 
 Each release needs a `## <version>` section here matching `VERSION`. The release workflow publishes that section as the GitHub release notes and fails if it is missing.
 
+## 2.2.2
+
+- Fixed: crash in the cutscene after Episode I, Mission 4 (Mos Espa Pod Race), which also lost the mission's progress. The area preloader now loads in place for levels that require it, as the original game does.
+
 ## 2.2.1
 
 - Fixed: regression that caused crash on load in 2.2

@@ -22,6 +22,7 @@ static size_t g_area_data_size;
 static unsigned g_hits, g_loads;
 static int g_preload_level = -1;
 static int g_preload_pending;
+static int g_preloading;
 static SIZE_T g_preload_base;
 
 static uint8_t **CurrentArea(void) { return (uint8_t **)0x00802C54u; }
@@ -119,6 +120,10 @@ int __cdecl AreaLoad(void)
 
     ((void (__cdecl *)(void))0x006DF940u)();
     area = SelectArea(*CurrentArea(), target);
+    /* sub_560630 loads in place (no slot swap) when the level record has flag 8; levels like PodSprint_Status rely on it. */
+    if (!g_preloading && *CurrentArea() && *LoadingArea() == *CurrentArea() && *(const int *)0x00803784u != -1 &&
+        (*(const uint8_t *)(156 * (size_t)*(const int *)0x00803784u + *(const size_t *)0x00951354u + 122) & 8))
+        area = *CurrentArea();
     *LoadingArea() = area;
     reused = AreaLoaded(area) && AreaId(area) == target;
     if (reused)
@@ -277,6 +282,7 @@ static void PreloadCurrentLevel(void)
         return;
     snprintf(line, sizeof line, "area preload: current area %d, %d areas, budget %d MiB", current_id, count, g_preload_mb);
     Log(line);
+    g_preloading = 1;
     saved_target = *(const int *)0x0093D848u;
     saved_pending = *(const int *)0x00802C68u;
     for (i = 0; i < count; i++) {
@@ -309,6 +315,7 @@ static void PreloadCurrentLevel(void)
     *(int *)0x0093D84Cu = -1;
     *(int *)0x00802C68u = saved_pending;
     *LoadingArea() = current;
+    g_preloading = 0;
 }
 
 int __cdecl AreaActivate(void)
