@@ -2,6 +2,11 @@
 
 Each release needs a `## <version>` section here matching `VERSION`. The release workflow publishes that section as the GitHub release notes and fails if it is missing.
 
+## 2.2.3
+
+- Fixed: floating plants in levels with preloaded areas, such as the start of "Invasion of Naboo". The area preloader filled the game's grass and plant memory, which is sized for two loaded areas, so plants were drawn at wrong positions. That memory is now large enough for every preloaded area, up to 64 at once.
+- Fixed: with more than eight preloaded areas, the extra areas could have no grass or plants.
+
 ## 2.2.2
 
 - Fixed: crash in the cutscene after Episode I, Mission 4 (Mos Espa Pod Race), which also lost the mission's progress. The area preloader now loads in place for levels that require it, as the original game does.

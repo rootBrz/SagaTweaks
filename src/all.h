@@ -20,5 +20,6 @@
 #include "profile.h"
 #include "compiler.h"
 #include "area.h"
+#include "grass.h"
 #include "freeze.h"
 #include "laa.h"

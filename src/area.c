@@ -118,6 +118,7 @@ int __cdecl AreaLoad(void)
     const uint8_t *meta = *(uint8_t **)0x00951B78u + (size_t)target * 0x130;
     char line[512];
 
+    GrassPrepare();
     ((void (__cdecl *)(void))0x006DF940u)();
     area = SelectArea(*CurrentArea(), target);
     /* sub_560630 loads in place (no slot swap) when the level record has flag 8; levels like PodSprint_Status rely on it. */
@@ -178,6 +179,8 @@ static int AllocatePool(int count, uint8_t *current)
     }
     if (count > max_slots)
         count = max_slots;
+    if (count > GrassSets() - 2)
+        count = GrassSets() - 2;  /* every loaded area, the two stock slots included, needs a grass set */
     g_area_data_size = capacity;
     g_dynamic_bytes = (size_t)count * (AREA_DATA_OFFSET + capacity);
     g_dynamic = VirtualAlloc(NULL, g_dynamic_bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
