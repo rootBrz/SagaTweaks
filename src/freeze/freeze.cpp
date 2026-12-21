@@ -289,11 +289,8 @@ public:
         m_started = true;
         std::thread([this] { readAndStore("first list"); }).detach();
     }
-    void refresh()
-    {
-        if (m_started)
-            readAndStore("refresh");
-    }
+    /* True if the list differs from the one before. */
+    bool refresh() { return m_started && readAndStore("refresh"); }
     std::shared_ptr<const DeviceIds> latest()
     {
         {
@@ -307,12 +304,13 @@ public:
     }
 
 private:
-    void readAndStore(const char *reason)
+    bool readAndStore(const char *reason)
     {
         std::lock_guard<std::mutex> readLock(m_readMutex);
         HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         DeviceIds ids;
         ULONGLONG start = GetTickCount64();
+        bool changed;
 
         if (readXInputIdsFromWmi(g_realCoCreateInstance, ids))
             logLine("WMI cache: real WMI (%s), %zu XInput device(s) in %llu ms", reason, ids.size(),
@@ -325,12 +323,14 @@ private:
             logLine("  %ls", id.c_str());
         {
             std::lock_guard<std::mutex> lock(m_mutex);
+            changed = !m_ids || *m_ids != ids;
             m_ids = std::make_shared<const DeviceIds>(std::move(ids));
         }
         if (m_firstListReady)
             SetEvent(m_firstListReady);
         if (SUCCEEDED(com))
             CoUninitialize();
+        return changed;
     }
     void waitForFirstList()
     {
@@ -463,7 +463,9 @@ bool installWmiShortcut(bool useRealWmi)
     return true;
 }
 
-void refreshXInputDeviceList() { g_wmiCache.refresh(); }
+bool refreshXInputDeviceList() { return g_wmiCache.refresh(); }
+
+std::atomic<bool> g_rescanNeeded{false};
 
 template <class T>
 class EnumCache {
@@ -486,11 +488,18 @@ public:
         out = found->second;
         return true;
     }
-    void store(DWORD devType, DWORD flags, Devices devices)
+    /* True if the list differs from the one before. */
+    bool store(DWORD devType, DWORD flags, Devices devices)
     {
         std::lock_guard<std::mutex> lock(m_mutex);
-        m_lists[key(devType, flags)] = std::move(devices);
+        Devices &list = m_lists[key(devType, flags)];
+        bool changed = !std::equal(list.begin(), list.end(), devices.begin(), devices.end(),
+                                   [](const auto &a, const auto &b) { return a.guidInstance == b.guidInstance; });
+        list = std::move(devices);
+        return changed;
     }
+    /* A device can arrive while the game's first, slow enumeration runs: its list is checked once more in the background. */
+    void recheck() { SetEvent(m_wakeUp); }
 
 private:
     static uint64_t key(DWORD type, DWORD flags) { return (static_cast<uint64_t>(type) << 32) | flags; }
@@ -544,11 +553,13 @@ private:
                 if (SUCCEEDED(m_refresher->EnumDevices(typeOf(listKey), &EnumCache::collect, &devices, flagsOf(listKey))))
                     fresh.emplace_back(listKey, std::move(devices));
             }
-            refreshXInputDeviceList();
+            bool changed = refreshXInputDeviceList();
             for (auto &list : fresh)
-                store(typeOf(list.first), flagsOf(list.first), std::move(list.second));
+                changed |= store(typeOf(list.first), flagsOf(list.first), std::move(list.second));
+            if (changed)
+                g_rescanNeeded = true;
             if (deviceChanged)
-                logLine("enum cache: device change, %zu list(s) refreshed", fresh.size());
+                logLine("enum cache: %zu list(s) refreshed, %s", fresh.size(), changed ? "game will rescan" : "no change");
         }
     }
 
@@ -625,8 +636,10 @@ public:
         counter.gameRef = ref;
         HRESULT hr = m_real->EnumDevices(type, &EnumCounter::onDevice, &counter, flags);
         logLine("EnumDevices(type 0x%02X): %d device(s), %llu ms", type, counter.devices, GetTickCount64() - start);
-        if (m_cache && SUCCEEDED(hr) && !counter.stopped)
+        if (m_cache && SUCCEEDED(hr) && !counter.stopped) {
             m_cache->store(type, flags, std::move(counter.seen));
+            m_cache->recheck();
+        }
         return hr;
     }
     HRESULT STDMETHODCALLTYPE EnumDevicesBySemantics(typename T::Text user, typename T::ActionFormat *format,
@@ -744,3 +757,5 @@ extern "C" int FreezeInstall(void)
     logLine("DirectInput8Create hook installed");
     return 1;
 }
+
+extern "C" int FreezeTakeRescan(void) { return g_rescanNeeded.exchange(false); }

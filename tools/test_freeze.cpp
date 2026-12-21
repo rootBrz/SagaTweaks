@@ -41,6 +41,9 @@ int main()
         FAILED(input->EnumDevices(DI8DEVCLASS_GAMECTRL, countDevice, &cachedCount, DIEDFL_ATTACHEDONLY)) ||
         cachedCount != count)
         return 3;
+    Sleep(3000);   /* the background recheck finds the same devices: no rescan */
+    if (FreezeTakeRescan())
+        return 9;
     hr = CoCreateInstance(__uuidof(WbemLocator), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&locator));
     if (FAILED(hr) || !locator)
         return 4;

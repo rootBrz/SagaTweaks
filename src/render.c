@@ -472,9 +472,82 @@ static void SyncModeTable(void)
     Log("video mode refresh rates updated");
 }
 
+/*
+ * Effects quality (ini EffectsQuality, read once at start). The effects share one screen copy, capped at 512x512 whatever the
+ * resolution is: heat haze and other refraction sample it and the shadow mask is drawn into it. The shadow map is always
+ * 640x2048 texels. Both sizes are multiplied. The shadow distance comes from the level data and is doubled for any value
+ * above 1; the map has to cover more ground then, so 2 keeps about the original texel density and 4 doubles it.
+ */
+int g_effects_quality = 1;
+
+#define EFFECT_COPY_CAP   0x200u
+#define SHADOW_MAP_W      0x280u
+#define SHADOW_MAP_H      0x800u
+#define SHADOW_DISTANCE   2.0f
+
+/* Operands of the size cap in sub_605EF0 (creation) and sub_5FB450 (device reset). */
+static const uintptr_t k_effect_cap_operands[] = {
+    0x00605EF8u, 0x00605F0Au, 0x00605F14u, 0x00605F26u, 0x00605F43u, 0x00605F4Cu, 0x00605F62u, 0x00605F6Bu,
+    0x005FB456u, 0x005FB461u, 0x005FB46Bu, 0x005FB47Au, 0x005FB4A2u, 0x005FB4ABu, 0x005FB4C2u, 0x005FB4CBu,
+};
+#define EFFECT_CAP_OPERANDS ((int)(sizeof k_effect_cap_operands / sizeof k_effect_cap_operands[0]))
+
+#define ADDR_SHADOW_MAP_H_OPERAND 0x005C8FCAu  /* push 800h in sub_5C8FC0 */
+#define ADDR_SHADOW_MAP_W_OPERAND 0x005C8FCFu  /* push 280h */
+#define ADDR_SHADOW_DISTANCE_LOAD 0x00596E67u  /* sub_596A30 */
+
+static const uint8_t k_shadow_distance_orig[9] = { 0x8B, 0x82, 0x10, 0x51, 0x00, 0x00,   /* mov eax,[edx+5110h] */
+                                                   0xD9, 0x40, 0x20 };                   /* fld dword [eax+20h] */
+
+float g_shadow_distance = SHADOW_DISTANCE;   /* read by ShadowDistanceStub */
+
+extern void ShadowDistanceStub(void);
+
+__asm__(
+    ".text\n"
+    ".globl _ShadowDistanceStub\n"
+    "_ShadowDistanceStub:\n"
+    "    movl 0x5110(%edx), %eax\n"
+    "    flds 0x20(%eax)\n"
+    "    fmuls _g_shadow_distance\n"
+    "    ret\n"
+);
+
+static int EffectsReady(void)
+{
+    int i;
+
+    for (i = 0; i < EFFECT_CAP_OPERANDS; i++)
+        if (*(const uint32_t *)k_effect_cap_operands[i] != EFFECT_COPY_CAP)
+            return 0;
+    return *(const uint32_t *)ADDR_SHADOW_MAP_W_OPERAND == SHADOW_MAP_W &&
+           *(const uint32_t *)ADDR_SHADOW_MAP_H_OPERAND == SHADOW_MAP_H &&
+           Matches(ADDR_SHADOW_DISTANCE_LOAD, k_shadow_distance_orig, sizeof k_shadow_distance_orig);
+}
+
+static void EffectsInstall(void)
+{
+    uint8_t call[9];
+    int32_t rel = (int32_t)((uintptr_t)ShadowDistanceStub - (ADDR_SHADOW_DISTANCE_LOAD + 5));
+    uint32_t cap = EFFECT_COPY_CAP * g_effects_quality;
+    uint32_t w = SHADOW_MAP_W * g_effects_quality, h = SHADOW_MAP_H * g_effects_quality;
+    int i, ok = 1;
+
+    if (g_effects_quality == 1)
+        return;
+    for (i = 0; i < EFFECT_CAP_OPERANDS; i++)
+        ok &= WritePatch(k_effect_cap_operands[i], &cap, sizeof cap);
+    ok &= WritePatch(ADDR_SHADOW_MAP_W_OPERAND, &w, sizeof w) && WritePatch(ADDR_SHADOW_MAP_H_OPERAND, &h, sizeof h);
+    memset(call, 0x90, sizeof call);
+    call[0] = 0xE8;
+    memcpy(call + 1, &rel, sizeof rel);
+    ok &= WritePatch(ADDR_SHADOW_DISTANCE_LOAD, call, sizeof call);
+    Log(ok ? "effects quality patched" : "effects quality patch FAILED");
+}
+
 int RenderReady(void)
 {
-    return CameraCallsOk() && Matches(0x006020D5u,
+    return CameraCallsOk() && EffectsReady() && Matches(0x006020D5u,
                                       (const uint8_t[]){ 0x6A, 0x0A, 0xFF, 0x15, 0xAC, 0x10, 0x75, 0x00 }, 8);
 }
 
@@ -494,6 +567,7 @@ void RenderInstall(void)
 
     for (i = 0; i < CAMERA_CALLS; i++)
         PatchCall(k_camera_calls[i], CameraSet);
+    EffectsInstall();
     /* Sleep is stdcall: remove its argument push too, or every texture leaks four stack bytes. */
     Log(WritePatch(0x006020D5u, (const uint8_t[]){ 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 }, 8) ?
         "background texture Sleep removed, stack balanced" : "texture Sleep patch FAILED");

@@ -2,6 +2,11 @@
 
 Each release needs a `## <version>` section here matching `VERSION`. The release workflow publishes that section as the GitHub release notes and fails if it is missing.
 
+## 2.3
+
+- New: **Effects Quality** in Video Settings (1x, 2x, 4x). Sharper shadows and heat haze, and shadows visible twice as far at 2x and 4x. Needs a restart; 4x uses a lot of video memory.
+- Fixed: a controller connected during startup or while playing could stay undetected.
+
 ## 2.2.3
 
 - Fixed: floating plants in levels with preloaded areas, such as the start of "Invasion of Naboo". The area preloader filled the game's grass and plant memory, which is sized for two loaded areas, so plants were drawn at wrong positions. That memory is now large enough for every preloaded area, up to 64 at once.

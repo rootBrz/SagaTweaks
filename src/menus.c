@@ -6,10 +6,10 @@
 #include "all.h"
 
 /*
- * Native "Render Scale", "Window Mode" and "VSync" rows on the Video Settings page (menu id 0x401),
+ * Native "Render Scale", "Window Mode", "VSync" and "Effects Quality" rows on the Video Settings page (menu id 0x401),
  * placed just above the Back / Accept row. The page's draw routine (sub_511EA0) draws its rows with sub_50F740, which
  * also counts them for the cursor range; a call is patched in right before the Back row to draw
- * three more. The rows sit at index 4-6 and push Back to index 7, so the update wrapper handles
+ * four more. The rows push Back down (see the row indices below), so the update wrapper handles
  * the new row itself and shows the original update routine Back as row 4 again. The stock Aspect row (index 2) is not drawn
  * (HiddenRow replaces its draw call, the cursor range follows the rows drawn), so the stock row after it is index 2 and the update
  * wrapper does what the stock routine would do for it itself. Changing the
@@ -49,7 +49,9 @@ static MenuUpdateFn g_video_update_orig;
 
 #define VSYNC_ROW             (5 + !g_fix_aspect)
 
-#define BACK_ROW              (6 + !g_fix_aspect)
+#define EFFECTS_ROW           (6 + !g_fix_aspect)
+
+#define BACK_ROW              (7 + !g_fix_aspect)
 
 #define ADDR_VID_ASPECT_ROW_CALL 0x00512033u  /* call sub_50F740 in sub_511EA0: draws the Aspect row */
 
@@ -93,6 +95,8 @@ void __cdecl VideoRowDraw(int menu)
     snprintf(text, sizeof text, "Window Mode: %s", g_window_mode_names[g_window_mode]);
     ((MenuRowFn)ADDR_MENU_ROW_TEXT)(menu, text, *(int *)ADDR_MENU_ALPHA);
     snprintf(text, sizeof text, "VSync: %s", g_vsync ? "On" : "Off");
+    ((MenuRowFn)ADDR_MENU_ROW_TEXT)(menu, text, *(int *)ADDR_MENU_ALPHA);
+    snprintf(text, sizeof text, "Effects Quality (restart): %dx", g_effects_quality);
     ((MenuRowFn)ADDR_MENU_ROW_TEXT)(menu, text, *(int *)ADDR_MENU_ALPHA);
 }
 
@@ -140,6 +144,20 @@ static void StepDisplay(int row, int step)
     *(int *)ADDR_MENU_SOUND = *(int *)ADDR_MENU_SOUND_ID;
 }
 
+/* 1x, 2x, 4x; the render targets are created with it at the next start. */
+static void StepEffectsQuality(int step)
+{
+    char buf[16];
+
+    if (step > 0)
+        g_effects_quality = g_effects_quality == 4 ? 1 : g_effects_quality * 2;
+    else
+        g_effects_quality = g_effects_quality == 1 ? 4 : g_effects_quality / 2;
+    snprintf(buf, sizeof buf, "%d", g_effects_quality);
+    WritePrivateProfileStringA("SagaTweaks", "EffectsQuality", buf, g_ini_path);
+    *(int *)ADDR_MENU_SOUND = *(int *)ADDR_MENU_SOUND_ID;
+}
+
 static int __cdecl VideoMenuUpdate(int menu)
 {
     short *row = (short *)(menu + MENU_CUR_ROW_OFS);
@@ -166,6 +184,8 @@ static int __cdecl VideoMenuUpdate(int menu)
         if (step) {
             if (*row == SCALE_ROW)
                 StepRenderScale(step);
+            else if (*row == EFFECTS_ROW)
+                StepEffectsQuality(step);
             else
                 StepDisplay(*row, step);
         }

@@ -54,7 +54,7 @@ The separate **Mods** entry in the main and pause menus appears when at least on
 
 ## Configuration
 
-The common options are on the in-game **Tweaks** page (render scale, window mode and VSync are in Video Settings); all of
+The common options are on the in-game **Tweaks** page (render scale, window mode, VSync and effects quality are in Video Settings); all of
 them live in `SagaTweaks.ini`, section `[SagaTweaks]`:
 
 | Key | Default | Meaning |
@@ -78,6 +78,7 @@ them live in `SagaTweaks.ini`, section `[SagaTweaks]`:
 | `ProbeEffects` | 0 | Debug: log the flying sprite effects (picked-up studs) every frame. |
 | `ForceAspect` | 0 | Debug: lay out for this width / height (e.g. 2.37) on any screen; the picture looks stretched on a screen of another shape. |
 | `RenderScale` | 1.0 | Internal resolution multiplier. |
+| `EffectsQuality` | 1 | 1, 2 or 4: multiplies the resolution of shadows and of heat haze / refraction. 2 and 4 also double the shadow distance. 4 needs a lot of video memory. Restart needed (Video Settings row). |
 | `FixFrameCounters` | 1 | Frame-rate independent clocks. |
 | `FixGameplayRates` | 1 | Fixes the other per-frame rates found by the code audit (see `docs/AUDIT.md`; wobbling levers and hat machine, sparks of cranks, `docs/CLASSES.md`). |
 | `FastShaderCompile` | 1 | Let `D3DX9_35` use Shader Model 3 flow control instead of synchronously unrolling large shaders. |

@@ -495,8 +495,21 @@ void InputInstall(void)
     CreateThread(NULL, 0, JoinTextThread, NULL, 0, NULL);
 }
 
+/*
+ * After WM_DEVICECHANGE the game rescans devices three times, 2 s apart, and never again. The cached lists can be refreshed
+ * later than that, so the same rescans are requested again once they hold something new.
+ */
+#define ADDR_INPUT_MANAGER   0x02976580u
+#define ADDR_REQUEST_RESCANS 0x006D5950u  /* thiscall sub_6D5950(this, seconds between scans, scans) */
+
+typedef int (__attribute__((thiscall)) *RequestRescansFn)(void *self, float interval, int count);
+
 void InputFrame(int game)
 {
+    if (FreezeTakeRescan()) {
+        ((RequestRescansFn)ADDR_REQUEST_RESCANS)((void *)ADDR_INPUT_MANAGER, 1.0f, 3);
+        Log("device lists changed, game rescan requested");
+    }
     if (g_hot_switch && game)
         HotSwitchInput();
 }

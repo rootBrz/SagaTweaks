@@ -74,6 +74,9 @@ void ConfigLoad(const char *ini)
     INI_INT(g_live_ini, "LiveIni", 0);
     INI_INT(g_probe_consts, "ProbeConsts", 0);
     INI_INT(g_probe_draw, "ProbeDraw", 0);
+    INI_INT(g_effects_quality, "EffectsQuality", 1);
+    if (g_effects_quality != 2 && g_effects_quality != 4)
+        g_effects_quality = 1;
     INI_INT(g_fix_title_aspect, "FixTitleAspect", 1);
     INI_INT(g_fix_aspect, "FixAspect", 1);
     INI_INT(g_cutscene_fov, "CutsceneFOV", 1);
@@ -95,9 +98,9 @@ void ConfigLoad(const char *ini)
 
         snprintf(line, sizeof line,
                  "ini: MaxFPS=%d LogicHz=%d VSync=%d FixFrameCounters=%d FixJumpPhysics=%d FixContactVelocity=%d "
-                 "FixGameplayRates=%d RenderScale=%.2f WindowMode=%d",
+                 "FixGameplayRates=%d RenderScale=%.2f WindowMode=%d EffectsQuality=%d",
                  g_max_fps, g_logic_hz, g_vsync, g_fix_counters, g_fix_physics, g_fix_contact, g_fix_gameplay,
-                 g_bb_scale, g_window_mode);
+                 g_bb_scale, g_window_mode, g_effects_quality);
         Log(line);
     }
 }
