@@ -2,6 +2,10 @@
 
 Each release needs a `## <version>` section here matching `VERSION`. The release workflow publishes that section as the GitHub release notes and fails if it is missing.
 
+## 2.4
+
+- Changed: Render Scale is now limited by the maximum texture size your GPU reports (usually 16384 pixels per side) instead of a fixed 8192. High scales on 4K and ultrawide displays now render at their full size, which needs much more video memory.
+
 ## 2.3
 
 - New: **Effects Quality** in Video Settings (1x, 2x, 4x). Sharper shadows and heat haze, and shadows visible twice as far at 2x and 4x. Needs a restart; 4x uses a lot of video memory.

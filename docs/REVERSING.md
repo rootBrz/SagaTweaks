@@ -278,7 +278,7 @@ settings; check the order in the data, not the decompiler's variable names.
 ### Render scale
 The scale is a **backbuffer size**: `sub_6E3940` (device create / reset) copies the video mode's width and height into the
 present parameters (`+138h`, `+13Ch`); the copy at `0x6E3AD7` is replaced by a call that multiplies them when the device
-is windowed (clamped to 8192 per side). The game then runs at the larger size by itself, so every render target, depth
+is windowed (clamped to the GPU's maximum texture size from `GetDeviceCaps`, keeping the aspect ratio). The game then runs at the larger size by itself, so every render target, depth
 buffer, shader constant and the HUD agree, and Present stretches the backbuffer to the window (any windowed D3D9 does;
 exclusive fullscreen cannot, so the Window Mode row skips Fullscreen while the scale is not 100 %). Changing the scale
 resets the device through the same routine as a window mode change.

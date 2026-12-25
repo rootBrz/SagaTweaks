@@ -45,7 +45,7 @@ double g_bb_scale = 1.0;
 #define ADDR_BACKBUFFER_SIZE  0x006E3AD7u
 #define BACKBUFFER_SIZE_NEXT  0x006E3AE8u
 #define DEVICE_WINDOWED_FLAG  0x158   /* present parameters: Windowed */
-#define MAX_BACKBUFFER        8192    /* D3D9 hardware limit that is safe on every GPU of the last decade */
+#define ADDR_D3D9_PTR         0x029765C8u   /* IDirect3D9 *, set before the first device is created */
 
 static const uint8_t k_bbsize_orig[17] = {
     0x8B, 0x08, 0x89, 0x8E, 0x38, 0x01, 0x00, 0x00, 0x8B, 0x50, 0x04, 0x89, 0x96, 0x3C, 0x01, 0x00, 0x00
@@ -57,16 +57,21 @@ static int g_plain_w, g_plain_h, g_scaled_w, g_scaled_h;
 void __cdecl BackbufferSize(char *dev, int *wh)
 {
     double s = g_bb_scale;
+    IDirect3D9 *d3d = *(IDirect3D9 **)ADDR_D3D9_PTR;
+    D3DCAPS9 caps;
 
     g_scaled_w = g_scaled_h = 0;
     if (s == 1.0 || !*(int *)(dev + DEVICE_WINDOWED_FLAG))
         return;
+    /* The game does not survive a failed create or reset, so stay within what the GPU supports. */
+    if (FAILED(IDirect3D9_GetDeviceCaps(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, &caps)))
+        return;
     g_plain_w = wh[0];
     g_plain_h = wh[1];
-    if (wh[0] * s > MAX_BACKBUFFER)
-        s = (double)MAX_BACKBUFFER / wh[0];
-    if (wh[1] * s > MAX_BACKBUFFER)
-        s = (double)MAX_BACKBUFFER / wh[1];
+    if (wh[0] * s > caps.MaxTextureWidth)
+        s = (double)caps.MaxTextureWidth / wh[0];
+    if (wh[1] * s > caps.MaxTextureHeight)
+        s = (double)caps.MaxTextureHeight / wh[1];
     wh[0] = (int)(wh[0] * s + 0.5) & ~1;
     wh[1] = (int)(wh[1] * s + 0.5) & ~1;
     g_scaled_w = wh[0];
