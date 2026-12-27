@@ -40,7 +40,7 @@ static int StartPressed(void)
     ((InputSelectFn)ADDR_INPUT_SELECT)(0);
     dev = ((DetectDeviceFn)ADDR_DETECT_DEVICE)(0, DETECT_KINDS, &type, &code, 0);
     ((InputSelectFn)ADDR_INPUT_SELECT)(ctx);
-    return dev >= 0 && dev < FIRST_KEYBOARD_DEVICE && code == g_start_button;
+    return dev >= 0 && dev < FIRST_KEYBOARD_DEVICE && code == StartButtonOf(dev);
 }
 
 /*

@@ -2,6 +2,13 @@
 
 Each release needs a `## <version>` section here matching `VERSION`. The release workflow publishes that section as the GitHub release notes and fails if it is missing.
 
+## 2.5
+
+- New: DualShock 4 and DualSense controllers work without Steam Input or manual button setup.
+- Fixed: player 1 could get stuck on the keyboard instead of switching back to a PlayStation or other non-Xbox controller.
+- Fixed: the wrong button could join player 2 on non-Xbox controllers, such as R2 instead of Options.
+- Fixed: above 60 fps, jumps could be too low in co-op, some effects ran slightly fast, and levers could wobble wrongly after a pause.
+
 ## 2.4
 
 - Changed: Render Scale is now limited by the maximum texture size your GPU reports (usually 16384 pixels per side) instead of a fixed 8192. High scales on 4K and ultrawide displays now render at their full size, which needs much more video memory.

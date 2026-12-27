@@ -51,6 +51,12 @@ build/test_mods.exe: tools/test_mods.c src/mods.c src/mods.h | build/obj
 test: build/test_mods.exe
 	WINEDEBUG=-all wine $<
 
+build/test_input.exe: tools/test_input.c src/input.c src/input.h | build/obj
+	$(CC) -O2 -Wall -Wextra -Isrc -static-libgcc -o $@ tools/test_input.c
+
+test-input: build/test_input.exe
+	WINEDEBUG=-all wine $<
+
 build/test_compiler.exe: tools/test_compiler.c src/compiler.c src/compiler.h | build/obj
 	$(CC) -O2 -Wall -Wextra -Isrc -static-libgcc -o $@ tools/test_compiler.c
 
@@ -67,4 +73,4 @@ test-freeze: build/test_freeze.exe
 
 -include $(OBJ:.o=.d) $(FREEZE_OBJ:.o=.d) build/obj/harvest_tool.d
 
-.PHONY: all dist clean test test-compiler test-freeze harvest
+.PHONY: all dist clean test test-input test-compiler test-freeze harvest

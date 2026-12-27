@@ -181,19 +181,19 @@ static double JumpApex60(double v, double g)
 
 static void JumpFix(float dt)
 {
-    static float last[4], quiet;
+    static float last[4], quiet[4];   /* per player: a jump of one must not hold back the other's */
     int i;
 
-    quiet -= dt;
     for (i = 0; i < 4; i++) {
         char *p = (char *)*(int *)(ADDR_PLAYER_OBJ + 4 * i);
         float vy, *vp;
 
+        quiet[i] -= dt;
         if (!p)
             continue;
         vp = (float *)(p + 108);
         vy = *vp;
-        if (vy >= 1.0f && last[i] <= 0.5f && vy - last[i] >= 1.0f && quiet <= 0.0f && dt < 0.0158f) {
+        if (vy >= 1.0f && last[i] <= 0.5f && vy - last[i] >= 1.0f && quiet[i] <= 0.0f && dt < 0.0158f) {
             int *phys = *(int **)(*(int *)(p + 84) + 36);
             double g = phys ? -(double)*(float *)((char *)phys + 36) : 0.0;
 
@@ -208,7 +208,7 @@ static void JumpFix(float dt)
                     *(float *)(p + 96) += (float)lift;
                     vy = (float)v;
                     g_jump_fixes++;
-                    quiet = JUMP_IMPULSE_GAP;
+                    quiet[i] = JUMP_IMPULSE_GAP;
                 }
             }
         }
@@ -1188,25 +1188,28 @@ static int ScriptTickSiteOk(void)
  * the original, here once per 1/60 s of real time, however many frames that takes. The foliage systems that
  * follow it in sub_491D50 are written the same way (per-call phase counters, fixed lerp factors, unit-step
  * springs and call-counted timers), so they run g_steps times per frame as well, which is exactly what they
- * did at 60 fps.
+ * did at 60 fps. Counted before every logic frame and not in ScriptTick: the game skips that call while it is paused, and
+ * the render hooks (lever, hat machine) that roll on g_steps then kept the last value, a roll on every frame or none.
  */
-static void __cdecl ScriptTick(float ticks)
+static void CountSteps(float dt)
 {
     int n = 1;
 
     if (g_fix_counters) {
-        g_script_acc += *(float *)ADDR_FRAME_DT * COUNTER_HZ;
+        g_script_acc += dt * COUNTER_HZ;
         n = (int)(g_script_acc + 0.05f);
         if (n < 0)
             n = 0;
-        g_script_acc -= (float)n;
-        if (g_script_acc < 0.0f)
-            g_script_acc = 0.0f;
+        g_script_acc -= (float)n;    /* may stay a little below 0 (the 0.05): cutting that off ran the ticks up to 5 % fast */
     }
     g_steps = n;
-    if (n < 1)
+}
+
+static void __cdecl ScriptTick(float ticks)
+{
+    if (g_steps < 1)
         return;
-    ((void (__cdecl *)(float))ADDR_SCRIPT_TICK_FN)((float)n * ticks);
+    ((void (__cdecl *)(float))ADDR_SCRIPT_TICK_FN)((float)g_steps * ticks);
 }
 
 static int __cdecl StepChains(int a)
@@ -1518,11 +1521,13 @@ void FramerateGameFrame(int game, int *out)
         g_logic_acc += saved;
         if (g_logic_acc < 0.95f / (float)g_logic_hz && !input) {
             *out = 0;
+            g_steps = 0;    /* drawn without a logic frame */
             return;
         }
         *dt = g_logic_acc;
         g_logic_acc = 0.0f;
     }
+    CountSteps(*dt);
     UpdateCollisionTolerance(*dt);
     {
         static float last_vy;

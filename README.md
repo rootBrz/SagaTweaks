@@ -64,7 +64,7 @@ them live in `SagaTweaks.ini`, section `[SagaTweaks]`:
 | `SkipCutscenes` | 1 | Start skips cutscenes. |
 | `HotSwitchInput` | 1 | P1 follows the last used device; a gamepad that presses Start (or F1 / F2 on the keyboard) while a player can join joins as that player instead. |
 | `FixDeviceFreezes` | 1 | Cache WMI XInput checks and DirectInput device enumeration; refresh after hot-plug. |
-| `StartButton` | 7 | Raw button code used as Start. |
+| `StartButton` | 7 | Raw button code used as Start on a gamepad the game has no button layout for. Other gamepads use the Start button of their layout (Control Setup). |
 | `ButtonPromptsP1` / `P2` | 0 | 0 auto, 1 Xbox, 2 PlayStation. `ButtonPrompts` sets both. |
 | `PromptGlyphs` | 1 | 0 leaves the original prompt art untouched. |
 | `MaxFPS` | 0 | FPS limit, 0 = unlimited (vsync still applies). |

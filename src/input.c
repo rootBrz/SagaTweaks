@@ -5,7 +5,7 @@
 #include "all.h"
 
 int g_hot_switch = 1; /* P1 follows the last used device; extra gamepads join only with Start */
-int g_start_button = 7; /* log frame rate once a second, first 120 s */
+int g_start_button = 7; /* Start on a gamepad the game has no layout for */
 static int g_detect_logged;
 
 static int g_join_logged; /* Start fast-forwards the running cutscene */
@@ -26,6 +26,69 @@ static int g_join_start_text;
 static unsigned RawBit(int device)
 {
     return 1u << (device >= FIRST_KEYBOARD_DEVICE ? KEYBOARD_RAW : device);
+}
+
+/*
+ * The game keeps 32 bindings of 4 bytes per device (type, 0, code word), filled from its table of known pads or from what the player
+ * set in Control Setup (sub_6D45F0). Entry 23 is Start, the button bit 0x800 (order of sub_6D96B0). The code is the raw button number,
+ * the same one the scans report: 7 on an Xbox pad, 9 on most DirectInput pads.
+ */
+#define ADDR_INPUT_STATE    0x02975144u   /* dword_2975144: pointer to the input state */
+#define BINDINGS_OFS        20130
+#define BINDINGS_STRIDE     380
+#define BINDING_START       23
+#define BINDING_TYPE_BUTTON 1
+
+/* Raw button number of Start on a gamepad. */
+int StartButtonOf(int device)
+{
+    const uint8_t *state = *(const uint8_t *const *)ADDR_INPUT_STATE;
+    const uint8_t *binding;
+
+    if (!state || device < 0 || device >= FIRST_KEYBOARD_DEVICE)
+        return g_start_button;
+    binding = state + BINDINGS_OFS + BINDINGS_STRIDE * device + 4 * BINDING_START;
+    return binding[0] == BINDING_TYPE_BUTTON ? *(const int16_t *)(binding + 2) : g_start_button;
+}
+
+/*
+ * Sony pads newer than the game (DualShock 4, DualSense) are not in its table of known pads, so without Steam Input they had no
+ * bindings and did nothing until every button was set in Control Setup. Their buttons, sticks and D-pad are numbered like those of
+ * the Logitech RumblePad 2, which is in the table: the lookup returns that entry when it finds nothing for such a pad.
+ */
+#define ADDR_FIND_LAYOUT    0x006D43E0u   /* thiscall sub_6D43E0(state, sources, device, variant): layout of a device, NULL = none */
+#define LAYOUT_BUILT_IN     1             /* source bit: the built-in table; 2 and 4 are the player's own */
+#define ADDR_RUMBLEPAD2     0x00825980u   /* its record in the table */
+#define LAYOUT_ID_OFS       64
+#define RUMBLEPAD2_ID       0xC218046Du   /* product << 16 | vendor */
+#define PRODUCT_OFS         20028         /* the same id of a connected device, BINDINGS_STRIDE apart */
+
+typedef const char *(__attribute__((thiscall)) *FindLayoutFn)(const char *state, int sources, int device, int variant);
+
+static FindLayoutFn g_find_layout;
+static const uint8_t k_find_layout_orig[5] = { 0x56, 0x8B, 0x74, 0x24, 0x0C };
+
+static int IsNewSonyPad(uint32_t id)
+{
+    switch (id) {
+    case 0x05C4054Cu:   /* DualShock 4 */
+    case 0x09CC054Cu:   /* DualShock 4, second model */
+    case 0x0BA0054Cu:   /* DualShock 4 wireless adapter */
+    case 0x0CE6054Cu:   /* DualSense */
+    case 0x0DF2054Cu:   /* DualSense Edge */
+        return 1;
+    }
+    return 0;
+}
+
+static const char *__attribute__((thiscall)) FindLayout(const char *state, int sources, int device, int variant)
+{
+    const char *layout = g_find_layout(state, sources, device, variant);
+
+    if (!layout && (sources & LAYOUT_BUILT_IN) && variant <= 0 && device >= 0 && device < FIRST_KEYBOARD_DEVICE &&
+        IsNewSonyPad(*(const uint32_t *)(state + PRODUCT_OFS + BINDINGS_STRIDE * device)))
+        return (const char *)ADDR_RUMBLEPAD2;
+    return layout;
 }
 
 static void AssignDevice(int slot, int device)
@@ -173,7 +236,7 @@ static int __cdecl JoinDetect(int mask, int kinds, int *type, int *code, int ski
         dev = ((DetectDeviceFn)ADDR_DETECT_DEVICE)(mask, kinds, &local_type, &local_code, skip_taken);
         if (dev < 0)
             return -1;
-        if (dev >= FIRST_KEYBOARD_DEVICE || local_code == g_start_button) {
+        if (dev >= FIRST_KEYBOARD_DEVICE || local_code == StartButtonOf(dev)) {
             if (g_log && g_join_logged < 30 && dev < FIRST_KEYBOARD_DEVICE) {
                 fprintf(g_log, "join accepted: gamepad %d Start (button code %d)\n", dev, local_code);
                 fflush(g_log);
@@ -186,7 +249,7 @@ static int __cdecl JoinDetect(int mask, int kinds, int *type, int *code, int ski
             return dev;
         }
         if (g_log && g_join_logged < 30) {
-            fprintf(g_log, "join ignored: gamepad %d pressed button code %d (Start is %d)\n", dev, local_code, g_start_button);
+            fprintf(g_log, "join ignored: gamepad %d pressed button code %d (Start is %d)\n", dev, local_code, StartButtonOf(dev));
             fflush(g_log);
             g_join_logged++;
         }
@@ -277,7 +340,31 @@ static void HandleLostPlayer2Pad(void)
     }
 }
 
-static unsigned g_prev_pressed;
+#define NO_AXIS   32   /* the pad is there, no axis is past half way (axis numbers are 0..31) */
+#define AXIS_GONE (-1) /* no pad */
+
+/*
+ * Devices used on this frame that were not on the last one. buttons = devices with a button or key down, axis = for each device the
+ * lowest axis past half way. One "pressed" bit for both is not enough: the triggers of a DirectInput pad (DualShock, DualSense) rest
+ * at the end of their axis, so such a pad counted as pressed on every frame and player 1 could never go back to it from the
+ * keyboard. Only a lower axis than before counts as moved: a stick (axes 0..2) comes before those triggers (3, 4), and letting go
+ * of the stick is no input. A pad that has just appeared only sets what its axes look like at rest.
+ */
+static unsigned FreshDevices(unsigned buttons, const int axis[DEVICE_COUNT])
+{
+    static unsigned prev_buttons;
+    static int prev_axis[DEVICE_COUNT];   /* 0 at first: nothing is lower */
+    unsigned fresh = buttons & ~prev_buttons;
+    int i;
+
+    for (i = 0; i < DEVICE_COUNT; i++) {
+        if (axis[i] != AXIS_GONE && axis[i] < prev_axis[i])
+            fresh |= 1u << i;
+        prev_axis[i] = axis[i];
+    }
+    prev_buttons = buttons;
+    return fresh;
+}
 
 void HotSwitchInput(void)
 {
@@ -288,7 +375,8 @@ void HotSwitchInput(void)
     int slot1_set = *(int *)(ADDR_SLOT_ASSIGNED + 12);
     int player2 = *(int *)(ADDR_PLAYER_OBJ + 4);
     int p2_active = player2 && *(char *)(player2 + PLAYER_ACTIVE_OFS) < 0;
-    unsigned mask = 0, pressed = 0, join_keys = 0, fresh;
+    unsigned mask = 0, pressed = 0, moved = 0, join_keys = 0, fresh;
+    int axis[DEVICE_COUNT];
 
     TraceInputState();
     HandleLostPlayer2Pad();
@@ -313,13 +401,25 @@ void HotSwitchInput(void)
     ((InputSelectFn)ADDR_INPUT_SELECT)(0);
     for (raw = 0; raw < DEVICE_COUNT; raw++) {
         int type, code;
-        int found = ((DetectDeviceFn)ADDR_DETECT_DEVICE)((int)pressed, DETECT_KINDS | DETECT_KINDS_ANALOG, &type, &code, 0);
+        int found = ((DetectDeviceFn)ADDR_DETECT_DEVICE)((int)pressed, DETECT_KINDS, &type, &code, 0);
 
         if (found < 0)
             break;
         pressed |= 1u << found;
-        if (found >= FIRST_KEYBOARD_DEVICE ? code == KEY_F1 || code == KEY_F2 : code == g_start_button)
+        if (found >= FIRST_KEYBOARD_DEVICE ? code == KEY_F1 || code == KEY_F2 : code == StartButtonOf(found))
             join_keys |= 1u << found;
+    }
+    for (raw = 0; raw < DEVICE_COUNT; raw++)
+        axis[raw] = DeviceConnected(raw) ? NO_AXIS : AXIS_GONE;
+    for (raw = 0; raw < DEVICE_COUNT; raw++) {
+        int type, code;
+        int found = ((DetectDeviceFn)ADDR_DETECT_DEVICE)((int)moved, DETECT_KINDS_ANALOG, &type, &code, 0);
+
+        if (found < 0)
+            break;
+        moved |= 1u << found;
+        if (axis[found] != AXIS_GONE)
+            axis[found] = code;
     }
     ((InputSelectFn)ADDR_INPUT_SELECT)(ctx);
     /* One keyboard: a layout id of its own per raw id sent player 1 to a layout that does not exist (raw 13 maps to 14)
@@ -328,8 +428,7 @@ void HotSwitchInput(void)
         pressed = (pressed & ~KEYBOARD_MASK) | 1u << KEYBOARD_RAW;
     if (join_keys & KEYBOARD_MASK)
         join_keys = (join_keys & ~KEYBOARD_MASK) | 1u << KEYBOARD_RAW;
-    fresh = pressed & ~g_prev_pressed & ~mask;
-    g_prev_pressed = pressed;
+    fresh = FreshDevices(pressed, axis) & ~mask;
     /* Start on a gamepad and F1 / F2 are how a second player joins: while they can, the press is left to the game's join code. */
     if (slot0_set && player2 && !p2_active && !*(int *)ADDR_NO_JOIN && ((int (__cdecl *)(void))ADDR_MENU_PAGE)() == -1)
         fresh &= ~join_keys;
@@ -485,13 +584,19 @@ static DWORD WINAPI JoinTextThread(LPVOID param)
 int InputReady(void)
 {
     return Matches(ADDR_JOIN_DETECT_CALL, (const uint8_t[]){ 0xE8 }, 1) &&
-           Matches(ADDR_DEVICE_REFRESH_CALL, (const uint8_t[]){ 0xE8 }, 1);
+           Matches(ADDR_DEVICE_REFRESH_CALL, (const uint8_t[]){ 0xE8 }, 1) &&
+           Matches(ADDR_FIND_LAYOUT, k_find_layout_orig, sizeof k_find_layout_orig) &&
+           *(const uint32_t *)(ADDR_RUMBLEPAD2 + LAYOUT_ID_OFS) == RUMBLEPAD2_ID;
 }
 
 void InputInstall(void)
 {
     Log(PatchCall(ADDR_JOIN_DETECT_CALL, JoinDetect) ? "join detection hooked" : "join detection hook FAILED");
     Log(PatchCall(ADDR_DEVICE_REFRESH_CALL, DeviceRefreshHook) ? "device refresh hooked" : "device refresh hook FAILED");
+    g_find_layout = (FindLayoutFn)MakeTrampoline(k_find_layout_orig, sizeof k_find_layout_orig,
+                                                 ADDR_FIND_LAYOUT + sizeof k_find_layout_orig);
+    Log(g_find_layout && PatchJmp(ADDR_FIND_LAYOUT, FindLayout, sizeof k_find_layout_orig) ?
+        "DualShock 4 / DualSense layout added" : "DualShock 4 / DualSense layout FAILED");
     CreateThread(NULL, 0, JoinTextThread, NULL, 0, NULL);
 }
 

@@ -218,7 +218,7 @@ Foliage, all called once per frame from `sub_491D50` (call sites `0x4922AD..0x49
 * `dword_97390C` (`sub_60AFF0`, `add dword_97390C, 1` at `0x60B551`): wind phase read by `sub_5EC3D0`.
 
 They are scripted at fixed steps, so the faithful fix is to keep the step and call each one as often as at 60 fps:
-`ScriptTick` (the patched call at `0x4922AD`) accumulates `dt * 60`, takes `n = (int)(acc + 0.05)` and stores it
+`CountSteps` (before every logic frame, also while paused, when the game skips the call at `0x4922AD`) accumulates `dt * 60`, takes `n = (int)(acc + 0.05)` and stores it
 in `g_steps`; `sub_686950` gets `n`, and the call sites of `sub_544420`, `sub_546380`, `sub_545A80` and
 `sub_66CC60` are redirected to wrappers that call the original `g_steps` times (0 on frames where less than
 1/60 s has passed, 2 or more below 30 fps). The wind phase at `0x60B551` has its own 60/s accumulator. Below
@@ -339,6 +339,18 @@ polls. Hot-switch enumerated every pressed raw id and mapped each as if it were 
 plays on the keyboard) put player 1 on layout 13 or on device 14, which does not exist. The four ids are now folded into one "keyboard"
 bit that is ignored while either player uses the keyboard. Start on a gamepad and F1 / F2 are left to the join code `sub_427EC0` whenever
 player 2 can join (no menu page, `dword_87B738` clear), otherwise player 1 on the keyboard took the gamepad before the join code saw it.
+
+Hot-switch and DirectInput pads: `sub_6D8490` calls an axis pressed beyond +-0x4000, and `sub_6D5390` sets every DirectInput axis to
+-32768..32767, so the resting triggers of a DualShock / DualSense (Rx, Ry = axes 3, 4) read as pressed on every frame. With one pressed
+bit per device the pad never had a new press and player 1 could not go back to it from the keyboard. Buttons and axes are now scanned
+apart and an axis counts only when it is lower than the one reported before (`FreshDevices`, `make test-input`).
+
+Start per pad: the bindings of a device are 32 entries of 4 bytes (type, 0, code word) at `*0x2975144 + 20130 + 380 * dev`, filled by
+`sub_6D45F0` from the built-in table (24 records of 156 bytes at `0x824FC0`, keyed by product / vendor id) or `Mappings.dat`. The order is
+that of `sub_6D96B0`; entry 23 is button bit `0x800` = Start. A pad that is in neither has only 0 entries and does nothing in the game;
+`StartButtonOf` then falls back to `StartButton`. DualShock 4 and DualSense are not in the table: `FindLayout` (hook of the lookup
+`sub_6D43E0`) gives them the record of the Logitech RumblePad 2 (`0x825980`), which has the same numbering (checked against
+SDL_GameControllerDB). The player's own layouts (source bit 2, `Mappings.dat`) are searched first.
 
 ### Hover (astromech droids, jetpacks)
 - Hover phase byte `+3634`: 1 rising / flying, 2 hovering (timer `+3428`), 3 falling. Types with flag `0x40` (astromech) or `0x8000` keep it
