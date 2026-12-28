@@ -52,43 +52,55 @@ int StartButtonOf(int device)
 }
 
 /*
- * Sony pads newer than the game (DualShock 4, DualSense) are not in its table of known pads, so without Steam Input they had no
- * bindings and did nothing until every button was set in Control Setup. Their buttons, sticks and D-pad are numbered like those of
- * the Logitech RumblePad 2, which is in the table: the lookup returns that entry when it finds nothing for such a pad.
+ * Pads newer than the game are not in its table of known pads and had no bindings: they did nothing until every button was set in
+ * Control Setup. Most of them (DualShock 4, DualSense, their copies) number buttons, sticks and D-pad like the Logitech RumblePad 2,
+ * which is in the table, so the lookup returns that entry for a pad it does not know that has the parts of a gamepad.
  */
 #define ADDR_FIND_LAYOUT    0x006D43E0u   /* thiscall sub_6D43E0(state, sources, device, variant): layout of a device, NULL = none */
 #define LAYOUT_BUILT_IN     1             /* source bit: the built-in table; 2 and 4 are the player's own */
 #define ADDR_RUMBLEPAD2     0x00825980u   /* its record in the table */
 #define LAYOUT_ID_OFS       64
 #define RUMBLEPAD2_ID       0xC218046Du   /* product << 16 | vendor */
-#define PRODUCT_OFS         20028         /* the same id of a connected device, BINDINGS_STRIDE apart */
+#define BUTTONS_OFS         20044         /* what a connected DirectInput device has, BINDINGS_STRIDE apart: buttons (16 bit), */
+#define AXES_OFS            20046         /* axes and D-pads (8 bit) */
+#define POVS_OFS            20047
+#define FIRST_DINPUT_DEVICE 4             /* 0..3 are XInput pads */
 
 typedef const char *(__attribute__((thiscall)) *FindLayoutFn)(const char *state, int sources, int device, int variant);
 
 static FindLayoutFn g_find_layout;
 static const uint8_t k_find_layout_orig[5] = { 0x56, 0x8B, 0x74, 0x24, 0x0C };
 
-static int IsNewSonyPad(uint32_t id)
+static int LooksLikeGamepad(const char *state, int device)
 {
-    switch (id) {
-    case 0x05C4054Cu:   /* DualShock 4 */
-    case 0x09CC054Cu:   /* DualShock 4, second model */
-    case 0x0BA0054Cu:   /* DualShock 4 wireless adapter */
-    case 0x0CE6054Cu:   /* DualSense */
-    case 0x0DF2054Cu:   /* DualSense Edge */
-        return 1;
-    }
-    return 0;
+    const char *pad = state + BINDINGS_STRIDE * device;
+
+    return device >= FIRST_DINPUT_DEVICE && device < FIRST_KEYBOARD_DEVICE && *(const int16_t *)(pad + BUTTONS_OFS) >= 10 &&
+           pad[AXES_OFS] >= 4 && pad[POVS_OFS] >= 1;
 }
 
 static const char *__attribute__((thiscall)) FindLayout(const char *state, int sources, int device, int variant)
 {
     const char *layout = g_find_layout(state, sources, device, variant);
 
-    if (!layout && (sources & LAYOUT_BUILT_IN) && variant <= 0 && device >= 0 && device < FIRST_KEYBOARD_DEVICE &&
-        IsNewSonyPad(*(const uint32_t *)(state + PRODUCT_OFS + BINDINGS_STRIDE * device)))
+    if (!layout && (sources & LAYOUT_BUILT_IN) && variant <= 0 && LooksLikeGamepad(state, device))
         return (const char *)ADDR_RUMBLEPAD2;
     return layout;
+}
+
+#define ALL_LAYOUTS 7
+
+/* The layout of this pad is the game's or the player's own, not a guess. */
+static int LayoutKnown(int device)
+{
+    const char *state = *(const char *const *)ADDR_INPUT_STATE;
+
+    return !g_find_layout || !state || g_find_layout(state, ALL_LAYOUTS, device, -1);
+}
+
+static int LayoutMissing(int device)
+{
+    return !LayoutKnown(device) && !FindLayout(*(const char *const *)ADDR_INPUT_STATE, ALL_LAYOUTS, device, -1);
 }
 
 static void AssignDevice(int slot, int device)
@@ -221,6 +233,43 @@ static void HandleDisconnectedPlayer2(void)
 
 #define ADDR_JOIN_DETECT_CALL 0x004280D3u  /* call sub_6D9120 in the join code sub_427EC0 */
 
+#define JOIN_WAIT_MS 100
+#define BUTTON_START 0x800
+
+/*
+ * One controller can be there twice, as itself and as the virtual Xbox pad of DS4Windows or Steam Input, and either can report a
+ * press first. Start on another pad therefore joins only when player 1's pad has not reported Start too within JOIN_WAIT_MS.
+ * device = pad with Start down or -1; returns the pad that joins or -1. A gap between calls (pause, menu) drops a waiting press.
+ */
+static int JoinReady(int device, int p1_start, DWORD now)
+{
+    static int waiting = -1, same_pad;
+    static DWORD since, last;
+
+    if (now - last > JOIN_WAIT_MS) {
+        waiting = -1;
+        same_pad = 0;
+    }
+    last = now;
+    if (p1_start) {
+        waiting = -1;
+        same_pad = 1;
+    } else if (device < 0) {
+        same_pad = 0;
+    }
+    if (same_pad)
+        return -1;
+    if (waiting < 0 && device >= 0) {
+        waiting = device;
+        since = now;
+    }
+    if (waiting < 0 || now - since < JOIN_WAIT_MS)
+        return -1;
+    device = waiting;
+    waiting = -1;
+    return device;
+}
+
 /*
  * The game lets any gamepad button press join as another player, while a keyboard has to use
  * F1 / F2. Gamepads are held to the same standard: only Start joins. Devices that pressed
@@ -228,26 +277,23 @@ static void HandleDisconnectedPlayer2(void)
  */
 static int __cdecl JoinDetect(int mask, int kinds, int *type, int *code, int skip_taken)
 {
-    int local_type, local_code, dev, tries;
+    int local_type, local_code, dev, tries, p1_start;
 
     if (!g_hot_switch)
         return ((DetectDeviceFn)ADDR_DETECT_DEVICE)(mask, kinds, type, code, skip_taken);
     for (tries = 0; tries < DEVICE_COUNT; tries++) {
         dev = ((DetectDeviceFn)ADDR_DETECT_DEVICE)(mask, kinds, &local_type, &local_code, skip_taken);
         if (dev < 0)
-            return -1;
-        if (dev >= FIRST_KEYBOARD_DEVICE || local_code == StartButtonOf(dev)) {
-            if (g_log && g_join_logged < 30 && dev < FIRST_KEYBOARD_DEVICE) {
-                fprintf(g_log, "join accepted: gamepad %d Start (button code %d)\n", dev, local_code);
-                fflush(g_log);
-                g_join_logged++;
-            }
+            break;
+        if (dev >= FIRST_KEYBOARD_DEVICE) {
             if (type)
                 *type = local_type;
             if (code)
                 *code = local_code;
             return dev;
         }
+        if (local_code == StartButtonOf(dev))
+            break;
         if (g_log && g_join_logged < 30) {
             fprintf(g_log, "join ignored: gamepad %d pressed button code %d (Start is %d)\n", dev, local_code, StartButtonOf(dev));
             fflush(g_log);
@@ -255,7 +301,23 @@ static int __cdecl JoinDetect(int mask, int kinds, int *type, int *code, int ski
         }
         mask |= 1 << dev;
     }
-    return -1;
+    if (tries == DEVICE_COUNT)
+        dev = -1;
+    p1_start = *(int *)ADDR_SLOT_ASSIGNED && *(int *)ADDR_SLOT_DEVICE < FIRST_KEYBOARD_DEVICE &&
+               (*(int *)(ADDR_SLOT_INPUT + 4) & BUTTON_START);
+    dev = JoinReady(dev, p1_start, GetTickCount());
+    if (dev < 0)
+        return -1;
+    if (g_log && g_join_logged < 30) {
+        fprintf(g_log, "join accepted: gamepad %d Start\n", dev);
+        fflush(g_log);
+        g_join_logged++;
+    }
+    if (type)
+        *type = BINDING_TYPE_BUTTON;
+    if (code)
+        *code = StartButtonOf(dev);
+    return dev;
 }
 
 #define ADDR_PAUSE_OWNER  0x00802AF8u  /* dword_802AF8: slot whose input drives the pause menu */
@@ -366,6 +428,64 @@ static unsigned FreshDevices(unsigned buttons, const int axis[DEVICE_COUNT])
     return fresh;
 }
 
+/*
+ * On a button press the title screen opens the first-time button setup instead of the main menu when the pad has no layout
+ * (sub_495770). SkipTitle passes that by, so such a pad reached the main menu and did nothing. The page opens a moment after the
+ * press: the same controller may also be there as an Xbox pad, which then has taken over. The main menu is closed first; the setup
+ * page opens it again when it is done.
+ */
+#define ADDR_CLOSE_MENU  0x00509AB0u  /* sub_509AB0(): pop a menu */
+#define MENU_FIRST_SETUP 22
+#define SETUP_WAIT_MS    250
+
+static const uint8_t k_close_menu_orig[4] = { 0x53, 0x57, 0x8B, 0x3D };
+static DWORD g_setup_since;   /* player 1 got a pad without a layout, 0 = no */
+
+static void SetUpUnknownPad(void)
+{
+    int device = *(int *)ADDR_SLOT_DEVICE;
+
+    if (!g_setup_since || GetTickCount() - g_setup_since < SETUP_WAIT_MS)
+        return;
+    g_setup_since = 0;
+    if (!*(int *)ADDR_SLOT_ASSIGNED || device < 0 || device >= FIRST_KEYBOARD_DEVICE || !LayoutMissing(device) ||
+        ((int (__cdecl *)(void))ADDR_MENU_PAGE)() != MENU_MAIN)
+        return;
+    ((void (__cdecl *)(void))ADDR_CLOSE_MENU)();
+    AssignDevice(0, device);    /* the title screen, open again for a moment, has just released every device */
+    ((OpenMenuFn)ADDR_OPEN_MENU)(MENU_FIRST_SETUP, 0, -1);
+    Log("gamepad without a button layout, opened button setup");
+}
+
+/*
+ * Player 1 is on a pad whose layout is a guess or missing and a pad with a known one was pressed: the same controller seen twice if
+ * both are down, and with no layout at all player 1 could not play anyway. Otherwise the other pad is a second player.
+ */
+static int BetterCopy(int current, int other, unsigned pressed)
+{
+    return !LayoutKnown(current) && LayoutKnown(other) && ((pressed & RawBit(current)) || LayoutMissing(current));
+}
+
+/*
+ * Start in the main menu gives a pad slot 1, but nobody plays as player 2 yet, and the join code skips a pad that has a slot: it
+ * could not join in the level. The slot is released once, when the first level after the main menu is there. Later levels keep it,
+ * there it belongs to a player 2 who goes on playing.
+ */
+static void ReleaseMenuPlayer2(void)
+{
+    static int from_menu;
+
+    if (((int (__cdecl *)(void))ADDR_MENU_PAGE)() == MENU_MAIN) {
+        from_menu = 1;
+    } else if (from_menu && *(int *)(ADDR_PLAYER_OBJ + 4)) {
+        from_menu = 0;
+        if (*(int *)(ADDR_SLOT_ASSIGNED + 12) && !PlayerActive(1)) {
+            ((AssignDeviceFn)ADDR_ASSIGN_DEVICE)(1, -1);
+            Log("player 2 slot taken in the main menu released");
+        }
+    }
+}
+
 void HotSwitchInput(void)
 {
     int raw, device, ctx;
@@ -379,6 +499,8 @@ void HotSwitchInput(void)
     int axis[DEVICE_COUNT];
 
     TraceInputState();
+    SetUpUnknownPad();
+    ReleaseMenuPlayer2();
     HandleLostPlayer2Pad();
     HandleDisconnectedPlayer2();
     if (HandleDroppedPlayer1())
@@ -447,7 +569,8 @@ void HotSwitchInput(void)
         g_detect_logged++;
     }
 
-    if (slot0_set && slot0_dev < FIRST_KEYBOARD_DEVICE && device < FIRST_KEYBOARD_DEVICE) {
+    if (slot0_set && slot0_dev < FIRST_KEYBOARD_DEVICE && device < FIRST_KEYBOARD_DEVICE &&
+        !BetterCopy(slot0_dev, device, pressed)) {
         /*
          * Player 1 is on a gamepad and another gamepad was pressed: that is a second
          * player. The game's own join code (sub_427EC0) picks up any pressed device
@@ -461,6 +584,7 @@ void HotSwitchInput(void)
         return;
     AssignDevice(0, device);
     Log("player 1 input device switched");
+    g_setup_since = TickNonZero();
 }
 
 /*
@@ -585,6 +709,7 @@ int InputReady(void)
 {
     return Matches(ADDR_JOIN_DETECT_CALL, (const uint8_t[]){ 0xE8 }, 1) &&
            Matches(ADDR_DEVICE_REFRESH_CALL, (const uint8_t[]){ 0xE8 }, 1) &&
+           Matches(ADDR_CLOSE_MENU, k_close_menu_orig, sizeof k_close_menu_orig) &&
            Matches(ADDR_FIND_LAYOUT, k_find_layout_orig, sizeof k_find_layout_orig) &&
            *(const uint32_t *)(ADDR_RUMBLEPAD2 + LAYOUT_ID_OFS) == RUMBLEPAD2_ID;
 }
@@ -596,7 +721,7 @@ void InputInstall(void)
     g_find_layout = (FindLayoutFn)MakeTrampoline(k_find_layout_orig, sizeof k_find_layout_orig,
                                                  ADDR_FIND_LAYOUT + sizeof k_find_layout_orig);
     Log(g_find_layout && PatchJmp(ADDR_FIND_LAYOUT, FindLayout, sizeof k_find_layout_orig) ?
-        "DualShock 4 / DualSense layout added" : "DualShock 4 / DualSense layout FAILED");
+        "layout for unknown gamepads added" : "layout for unknown gamepads FAILED");
     CreateThread(NULL, 0, JoinTextThread, NULL, 0, NULL);
 }
 

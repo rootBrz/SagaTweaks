@@ -55,25 +55,52 @@ static const char *__attribute__((thiscall)) FakeFind(const char *state, int sou
 
 static void TestLayout(void)
 {
-    static char state[PRODUCT_OFS + BINDINGS_STRIDE * DEVICE_COUNT];
-    uint32_t *id = (uint32_t *)(state + 20028 + 380 * PAD);
+    static char state[POVS_OFS + BINDINGS_STRIDE * DEVICE_COUNT];
+    char *pad = state + 380 * PAD;
     const char *pad2 = (const char *)ADDR_RUMBLEPAD2;
 
     g_find_layout = FakeFind;
-    assert(!FindLayout(state, 7, PAD, -1));          /* unknown pad */
-    *id = 0x0CE6054C;
+    assert(!FindLayout(state, 7, PAD, -1));          /* nothing known about the pad */
+    *(int16_t *)(pad + 20044) = 14;                  /* a DualShock 4 */
+    pad[20046] = 6;
+    pad[20047] = 1;
     assert(FindLayout(state, 7, PAD, -1) == pad2);
     assert(FindLayout(state, 3, PAD, 0) == pad2);
     assert(!FindLayout(state, 6, PAD, -1));          /* only the player's own layouts asked for */
     assert(!FindLayout(state, 7, PAD, 1));
     assert(!FindLayout(state, 7, -1, -1));
+    assert(!FindLayout(state, 7, 0, -1));            /* XInput */
+    pad[20047] = 0;
+    assert(!FindLayout(state, 7, PAD, -1));          /* no D-pad */
+    pad[20047] = 1;
+    *(int16_t *)(pad + 20044) = 8;
+    assert(!FindLayout(state, 7, PAD, -1));          /* too few buttons to have a Start */
     g_found = "own";
     assert(FindLayout(state, 7, PAD, -1) == g_found);
+}
+
+static void TestJoin(void)
+{
+    assert(JoinReady(PAD, 0, 1000) == -1);           /* waits for player 1's pad to report it too */
+    assert(JoinReady(PAD, 0, 1050) == -1);
+    assert(JoinReady(-1, 0, 1090) == -1);
+    assert(JoinReady(-1, 0, 1100) == PAD);           /* a short tap joins as well */
+    assert(JoinReady(-1, 0, 1110) == -1);            /* once */
+    assert(JoinReady(PAD, 0, 2000) == -1);
+    assert(JoinReady(PAD, 1, 2040) == -1);           /* same controller, the other copy came second */
+    assert(JoinReady(PAD, 0, 2100) == -1);
+    assert(JoinReady(PAD, 0, 2190) == -1);           /* and is let go first */
+    assert(JoinReady(-1, 0, 2200) == -1);
+    assert(JoinReady(PAD, 0, 2210) == -1);           /* the next press is a new one */
+    assert(JoinReady(PAD, 0, 2310) == PAD);
+    assert(JoinReady(PAD, 0, 3000) == -1);
+    assert(JoinReady(-1, 0, 9000) == -1);            /* a press before a pause does not join after it */
 }
 
 int main(void)
 {
     TestLayout();
+    TestJoin();
     TestStartButton();
     assert(Step(0, REST) == 0);                      /* there from the start: resting triggers are no input */
     assert(Step(KEYS, REST) == KEYS);

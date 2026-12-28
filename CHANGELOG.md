@@ -2,6 +2,13 @@
 
 Each release needs a `## <version>` section here matching `VERSION`. The release workflow publishes that section as the GitHub release notes and fails if it is missing.
 
+## 2.6
+
+- New: third-party PS4 and other unknown controllers now work right away. If a button is wrong, change it in Control Setup.
+- Fixed: controllers could stop responding when used with DS4Windows or Steam Input.
+- Fixed: one controller could join as both players.
+- Fixed: player 2 couldn't join a level after pressing Start in the main menu.
+
 ## 2.5
 
 - New: DualShock 4 and DualSense controllers work without Steam Input or manual button setup.

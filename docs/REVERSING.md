@@ -348,9 +348,21 @@ apart and an axis counts only when it is lower than the one reported before (`Fr
 Start per pad: the bindings of a device are 32 entries of 4 bytes (type, 0, code word) at `*0x2975144 + 20130 + 380 * dev`, filled by
 `sub_6D45F0` from the built-in table (24 records of 156 bytes at `0x824FC0`, keyed by product / vendor id) or `Mappings.dat`. The order is
 that of `sub_6D96B0`; entry 23 is button bit `0x800` = Start. A pad that is in neither has only 0 entries and does nothing in the game;
-`StartButtonOf` then falls back to `StartButton`. DualShock 4 and DualSense are not in the table: `FindLayout` (hook of the lookup
-`sub_6D43E0`) gives them the record of the Logitech RumblePad 2 (`0x825980`), which has the same numbering (checked against
-SDL_GameControllerDB). The player's own layouts (source bit 2, `Mappings.dat`) are searched first.
+`StartButtonOf` then falls back to `StartButton`. For an unknown DirectInput pad with at least 4 axes, 10 buttons and a D-pad, `FindLayout`
+(hook of the lookup `sub_6D43E0`) returns the record of the Logitech RumblePad 2 (`0x825980`): DualShock 4, DualSense and their copies have
+the same numbering (checked against SDL_GameControllerDB). The player's own layouts (source bit 2, `Mappings.dat`) are searched first.
+
+Pads without even a guess: the title screen update `sub_495770` opens menu 22 (first-time button setup, table entry `0x7FAF54`) instead of
+the main menu. `SkipTitle` bypasses this, so `SetUpUnknownPad` opens it from the main menu. Closing the main menu re-initialises the title
+menu, which releases all slots (`sub_4F4920`), so the pad is assigned again before the page opens.
+
+One controller seen twice (the pad itself as DirectInput, device 4+, and the virtual Xbox pad of DS4Windows / Steam Input, device 0-3): either
+copy can report a press first. `BetterCopy` moves player 1 from a pad with a guessed or missing layout to one with a known layout while both
+are pressed, and `JoinReady` holds back a Start for 100 ms and drops it if player 1's pad reports Start too. Tested with uinput pads on Proton.
+
+Player 2 and the main menu: the menu update `sub_494E20` marks slot 1 as assigned when its pad presses Start, and the join code `sub_427EC0`
+leaves the devices of both slots out of its scan, so that pad could not join in the level (original game bug). `ReleaseMenuPlayer2` releases
+the slot once, when the player objects of the first level after the main menu exist; later level changes keep an active player 2.
 
 ### Hover (astromech droids, jetpacks)
 - Hover phase byte `+3634`: 1 rising / flying, 2 hovering (timer `+3428`), 3 falling. Types with flag `0x40` (astromech) or `0x8000` keep it
