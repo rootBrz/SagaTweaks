@@ -38,9 +38,13 @@ build/obj:
 build/SagaLAA.exe: tools/laa.c | build/obj
 	$(CC) -O2 -Wall -Wextra -s -static-libgcc -o $@ $<
 
-dist: all build/SagaLAA.exe
+build/ShaderCache/shaders.pack: tools/pack_shaders.py $(wildcard ShaderCache/*.bin)
+	mkdir -p $(@D)
+	python3 $< ShaderCache $@
+
+dist: all build/SagaLAA.exe build/ShaderCache/shaders.pack
 	rm -f build/SagaTweaks.7z
-	cd build && 7z a -bso0 SagaTweaks.7z SagaTweaks.asi SagaLAA.exe ../ShaderCache ../LICENSE ../LICENSE-freeze-fix ../README.md ../CHANGELOG.md
+	cd build && 7z a -bso0 SagaTweaks.7z SagaTweaks.asi SagaLAA.exe ShaderCache ../LICENSE ../LICENSE-freeze-fix ../README.md ../CHANGELOG.md
 
 clean:
 	rm -rf build
@@ -60,8 +64,12 @@ test-input: build/test_input.exe
 build/test_compiler.exe: tools/test_compiler.c src/compiler.c src/compiler.h | build/obj
 	$(CC) -O2 -Wall -Wextra -Isrc -static-libgcc -o $@ tools/test_compiler.c
 
-test-compiler: build/test_compiler.exe
-	WINEDEBUG=-all wine $<
+SHADERS := $(sort $(wildcard ShaderCache/*.bin))
+
+test-compiler: build/test_compiler.exe build/ShaderCache/shaders.pack
+	mkdir -p build/test-cache
+	cp build/ShaderCache/shaders.pack build/test-cache/
+	WINEDEBUG=-all wine $< $(lastword $(SHADERS)) $(words $(SHADERS))
 	rm -f build/test-cache/*
 	rmdir build/test-cache
 

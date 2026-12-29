@@ -83,6 +83,7 @@ static DWORD WINAPI PatchThread(LPVOID param)
     AreaInstall();
     ProfileInstall();
     Log(PatchCall(ADDR_FRAME_CALL, FrameHook) ? "frame hook installed" : "frame hook FAILED");
+    CompilerPreload();
     return 0;
 }
 

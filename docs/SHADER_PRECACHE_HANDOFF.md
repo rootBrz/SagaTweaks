@@ -34,7 +34,7 @@ Cache behavior:
 - Filename hash: 64-bit FNV-style hash. Every hit also validates complete source, entry point, profile, and flags, so a hash collision cannot silently select the wrong shader.
 - Disk writes use a temporary file followed by `MoveFileExA(..., MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)`.
 - Cache format starts with `SAGASH01`, followed by source length, function length, profile length, flags, and bytecode length. The payload stores source, function, profile, and bytecode.
-- Startup reads all valid `.bin` entries into memory, so later hits do not read disk.
+- Releases ship `ShaderCache/shaders.pack` (`tools/pack_shaders.py`, built by `make dist` from the `.bin` files in the repo): hashes and bytecode, no source. Startup reads it after the frame hook is installed, then the `.bin` files that are not in it; later hits do not read disk. New shaders are still saved as `.bin`. Harvest with a cache folder without the pack, or its shaders are not written as `.bin`.
 
 Measured results:
 

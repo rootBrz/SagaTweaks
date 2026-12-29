@@ -190,6 +190,7 @@ static DWORD WINAPI PatchThread(LPVOID param)
     }
     ModsInstall();
     CompilerInstall();
+    CompilerPreload();
     Log(PatchCall(ADDR_FRAME_CALL, FrameHook) ? "harvest: frame hook installed" : "harvest: frame hook FAILED");
     return 0;
 }

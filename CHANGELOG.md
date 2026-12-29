@@ -2,6 +2,11 @@
 
 Each release needs a `## <version>` section here matching `VERSION`. The release workflow publishes that section as the GitHub release notes and fails if it is missing.
 
+## 2.7
+
+- Fixed: on slow disks or with an active virus scanner, controller switching, Skip Title Screen and other features could stay off for minutes after launch, until the whole shader cache was read.
+- Changed: the shader cache is now one 14 MB file instead of 8,564 files (244 MB). It loads faster and uses about 225 MB less memory. When updating, the old `.bin` files in `ShaderCache` can be deleted.
+
 ## 2.6
 
 - New: third-party PS4 and other unknown controllers now work right away. If a button is wrong, change it in Control Setup.

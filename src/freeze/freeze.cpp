@@ -671,6 +671,10 @@ private:
             EnumCounter *self = static_cast<EnumCounter *>(ref);
             ++self->devices;
             self->seen.push_back(*device);
+            /* The game takes only controllers of type 0x14 and 0x15. */
+            if (GET_DIDEVICE_TYPE(device->dwDevType) > DI8DEVTYPE_KEYBOARD)
+                logLine("  controller: type 0x%02lX, product %08lX", GET_DIDEVICE_TYPE(device->dwDevType),
+                        device->guidProduct.Data1);
             BOOL next = self->gameCallback(device, self->gameRef);
             if (next == DIENUM_STOP)
                 self->stopped = true;

@@ -6,6 +6,8 @@
 #define ADDR_COMPILE_PS 0x00743ED5u
 #define CACHE_MAGIC "SAGASH02"
 #define CACHE_MAX (4u * 1024u * 1024u)
+#define PACK_MAGIC "SAGAPK01"
+#define PACK_MAX (256u * 1024u * 1024u)
 
 int g_fast_shader_compile = 1;
 int g_shader_cache = 1;
@@ -27,12 +29,28 @@ typedef struct CacheEntry {
     uint8_t *data;
 } CacheEntry;
 
+/* ShaderCache/shaders.pack: PACK_MAGIC, then these, each followed by its bytecode (tools/pack_shaders.py). */
+typedef struct PackRecord {
+    uint64_t hash;       /* CacheHash: covers source, function, profile and flags */
+    uint64_t check;      /* PayloadHash of the bytecode */
+    uint32_t source_len, bytecode_len;
+} PackRecord;
+
+/* A shader in memory. The source is not kept: it is 90 % of the cache and the hash stands for it. */
+typedef struct Shader {
+    uint64_t hash;
+    uint32_t source_len, bytecode_len;
+    const uint8_t *bytecode;
+} Shader;
+
 static Compile35Fn g_compile35;
 static CreateBufferFn g_create_buffer;
 static GetConstantsFn g_get_constants;
 static char g_cache_dir[MAX_PATH];
-static CacheEntry *g_entries;
+static Shader *g_entries;
 static size_t g_entry_count, g_entry_cap;
+static SRWLOCK g_entries_lock = SRWLOCK_INIT;   /* the preload adds entries while the game compiles; adding may move the array */
+static volatile LONG g_pack_loading;   /* the pack is still being read: a shader not found yet may be in it */
 static unsigned g_cache_hits, g_cache_stores;
 
 static const uint8_t *EntryFunction(const CacheEntry *e) { return e->data + e->h.source_len; }
@@ -77,14 +95,6 @@ static uint64_t PayloadHash(const void *data, size_t len)
     return hash;
 }
 
-static void SetPayloadHash(CacheHeader *h, const void *data, size_t len)
-{
-    uint64_t hash = PayloadHash(data, len);
-
-    h->payload_lo = (uint32_t)hash;
-    h->payload_hi = (uint32_t)(hash >> 32);
-}
-
 static int PayloadMatches(const CacheEntry *e)
 {
     size_t total = e->h.source_len + e->h.function_len + e->h.profile_len + e->h.bytecode_len;
@@ -114,44 +124,52 @@ static int EntryMatches(const CacheEntry *e, uint64_t hash, const char *source, 
            !memcmp(EntryProfile(e), profile, e->h.profile_len);
 }
 
-static CacheEntry *FindEntry(uint64_t hash, const char *source, UINT source_len,
-                             const char *function, const char *profile, DWORD flags)
+static const Shader *FindEntry(uint64_t hash, uint32_t source_len)
 {
     size_t i;
 
     for (i = 0; i < g_entry_count; i++)
-        if (EntryMatches(&g_entries[i], hash, source, source_len, function, profile, flags))
+        if (g_entries[i].hash == hash && g_entries[i].source_len == source_len)
             return &g_entries[i];
     return NULL;
 }
 
-static int AddEntry(CacheEntry *entry)
+/* The bytecode has to stay in memory. Returns 0 if the shader is already there or memory ran out. */
+static int AddEntry(uint64_t hash, uint32_t source_len, const uint8_t *bytecode, uint32_t bytecode_len)
 {
-    size_t bytes = entry->h.source_len + entry->h.function_len + entry->h.profile_len + entry->h.bytecode_len;
-    size_t i;
-    void *grown;
+    int added = 0;
 
-    for (i = 0; i < g_entry_count; i++) {
-        CacheEntry *old = &g_entries[i];
-
-        if (old->hash == entry->hash && !memcmp(&old->h, &entry->h, sizeof entry->h) && !memcmp(old->data, entry->data, bytes)) {
-            free(entry->data);
-            return 0;
-        }
-    }
+    AcquireSRWLockExclusive(&g_entries_lock);
+    if (FindEntry(hash, source_len))
+        goto done;
     if (g_entry_count == g_entry_cap) {
         size_t new_cap = g_entry_cap ? g_entry_cap * 2 : 128;
+        void *grown = realloc(g_entries, new_cap * sizeof *g_entries);
 
-        grown = realloc(g_entries, new_cap * sizeof *g_entries);
-        if (!grown) {
-            free(entry->data);
-            return 0;
-        }
+        if (!grown)
+            goto done;
         g_entries = grown;
         g_entry_cap = new_cap;
     }
-    g_entries[g_entry_count++] = *entry;
-    return 1;
+    g_entries[g_entry_count++] = (Shader){ hash, source_len, bytecode_len, bytecode };
+    added = 1;
+
+done:
+    ReleaseSRWLockExclusive(&g_entries_lock);
+    return added;
+}
+
+static int AddCopy(uint64_t hash, uint32_t source_len, const void *bytecode, uint32_t bytecode_len)
+{
+    uint8_t *copy = malloc(bytecode_len);
+
+    if (!copy)
+        return 0;
+    memcpy(copy, bytecode, bytecode_len);
+    if (AddEntry(hash, source_len, copy, bytecode_len))
+        return 1;
+    free(copy);
+    return 0;
 }
 
 static int ReadEntry(const char *path, uint64_t hash, CacheEntry *entry)
@@ -191,86 +209,110 @@ done:
     return ok;
 }
 
-static void Memorize(uint64_t hash, const char *source, UINT source_len, const char *function, const char *profile,
-                     DWORD flags, ID3DXBuffer *shader)
+static unsigned LoadPack(void)
 {
-    CacheEntry entry;
-    uint32_t function_len = (uint32_t)strlen(function), profile_len = (uint32_t)strlen(profile);
-    uint32_t bytecode_len = ID3DXBuffer_GetBufferSize(shader);
-    uint64_t total64 = (uint64_t)source_len + function_len + profile_len + bytecode_len;
-    uint32_t total;
-    uint8_t *next;
+    char path[MAX_PATH];
+    HANDLE file;
+    DWORD size, got;
+    size_t pos = sizeof PACK_MAGIC - 1;
+    unsigned count = 0;
+    uint8_t *data = NULL;
 
-    if (!total64 || total64 > CACHE_MAX)
-        return;
-    total = (uint32_t)total64;
-    memset(&entry, 0, sizeof entry);
-    entry.data = malloc(total);
-    if (!entry.data)
-        return;
-    entry.hash = hash;
-    memcpy(entry.h.magic, CACHE_MAGIC, 8);
-    entry.h.source_len = source_len;
-    entry.h.function_len = function_len;
-    entry.h.profile_len = profile_len;
-    entry.h.flags = flags;
-    entry.h.bytecode_len = bytecode_len;
-    next = entry.data;
-    memcpy(next, source, source_len);
-    next += source_len;
-    memcpy(next, function, function_len);
-    next += function_len;
-    memcpy(next, profile, profile_len);
-    next += profile_len;
-    memcpy(next, ID3DXBuffer_GetBufferPointer(shader), bytecode_len);
-    SetPayloadHash(&entry.h, entry.data, total);
-    AddEntry(&entry);
+    if (snprintf(path, sizeof path, "%s\\shaders.pack", g_cache_dir) >= (int)sizeof path)
+        return 0;
+    file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+    if (file == INVALID_HANDLE_VALUE)
+        return 0;
+    size = GetFileSize(file, NULL);
+    if (size > pos && size <= PACK_MAX)
+        data = malloc(size);
+    if (!data || !ReadFile(file, data, size, &got, NULL) || got != size || memcmp(data, PACK_MAGIC, pos)) {
+        Log("shader pack unreadable");
+        free(data);
+        CloseHandle(file);
+        return 0;
+    }
+    CloseHandle(file);
+    while (size - pos >= sizeof(PackRecord)) {
+        PackRecord r;
+
+        memcpy(&r, data + pos, sizeof r);
+        pos += sizeof r;
+        if (!r.bytecode_len || r.bytecode_len > size - pos)
+            break;
+        if (PayloadHash(data + pos, r.bytecode_len) == r.check)
+            count += AddEntry(r.hash, r.source_len, data + pos, r.bytecode_len);
+        pos += r.bytecode_len;
+    }
+    return count;   /* data stays: the entries point into it */
 }
 
-static void PreloadCache(void)
+/* Shaders saved on this computer. Files of older versions that are in the pack as well are not opened. */
+static unsigned LoadFiles(void)
 {
     char pattern[MAX_PATH];
     WIN32_FIND_DATAA found;
     HANDLE search;
     unsigned count = 0;
 
-    if (strlen(g_cache_dir) + 8 >= sizeof pattern)
-        return;
-    strcpy(pattern, g_cache_dir);
-    strcat(pattern, "\\*.bin");
+    if (snprintf(pattern, sizeof pattern, "%s\\*.bin", g_cache_dir) >= (int)sizeof pattern)
+        return 0;
     search = FindFirstFileA(pattern, &found);
     if (search == INVALID_HANDLE_VALUE)
-        return;
+        return 0;
     do {
         char path[MAX_PATH];
         uint64_t hash;
         CacheEntry entry;
+        size_t i;
 
         if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
             continue;
         hash = strtoull(found.cFileName, NULL, 16);
         if (!hash || snprintf(path, sizeof path, "%s\\%s", g_cache_dir, found.cFileName) >= (int)sizeof path)
             continue;
-        if (ReadEntry(path, hash, &entry))
-            count += AddEntry(&entry);
+        AcquireSRWLockShared(&g_entries_lock);
+        for (i = 0; i < g_entry_count && g_entries[i].hash != hash; i++)
+            ;
+        i = i < g_entry_count;
+        ReleaseSRWLockShared(&g_entries_lock);
+        if (i || !ReadEntry(path, hash, &entry))
+            continue;
+        count += AddCopy(hash, entry.h.source_len, EntryBytecode(&entry), entry.h.bytecode_len);
+        free(entry.data);
     } while (FindNextFileA(search, &found));
     FindClose(search);
-    {
-        char line[80];
-
-        snprintf(line, sizeof line, "shader cache preloaded: %u entries", count);
-        Log(line);
-    }
+    return count;
 }
 
-static HRESULT CreateFromEntry(const CacheEntry *entry, ID3DXBuffer **shader, ID3DXBuffer **errors,
+/* Reads the whole cache into memory. Can be slow (disk, virus scanner), so it runs after every hook is in place. */
+void CompilerPreload(void)
+{
+    char line[128];
+    DWORD start = GetTickCount(), packed_at;
+    unsigned packed, files;
+
+    if (!g_shader_cache || !g_cache_dir[0]) {
+        g_pack_loading = 0;
+        return;
+    }
+    packed = LoadPack();
+    g_pack_loading = 0;
+    packed_at = GetTickCount();
+    files = LoadFiles();
+    snprintf(line, sizeof line, "shader cache preloaded: %u from the pack in %lu ms, %u from files in %lu ms", packed,
+             packed_at - start, files, GetTickCount() - packed_at);
+    Log(line);
+}
+
+static HRESULT CreateFromEntry(const Shader *entry, ID3DXBuffer **shader, ID3DXBuffer **errors,
                                ID3DXConstantTable **constants)
 {
-    HRESULT hr = g_create_buffer(entry->h.bytecode_len, shader);
+    HRESULT hr = g_create_buffer(entry->bytecode_len, shader);
 
     if (FAILED(hr))
         return hr;
-    memcpy(ID3DXBuffer_GetBufferPointer(*shader), EntryBytecode(entry), entry->h.bytecode_len);
+    memcpy(ID3DXBuffer_GetBufferPointer(*shader), entry->bytecode, entry->bytecode_len);
     if (constants) {
         hr = g_get_constants((const DWORD *)ID3DXBuffer_GetBufferPointer(*shader), constants);
         if (FAILED(hr)) {
@@ -284,12 +326,29 @@ static HRESULT CreateFromEntry(const CacheEntry *entry, ID3DXBuffer **shader, ID
     return S_OK;
 }
 
+static HRESULT CreateFromMemory(uint64_t hash, UINT source_len, ID3DXBuffer **shader, ID3DXBuffer **errors,
+                                ID3DXConstantTable **constants)
+{
+    const Shader *entry;
+    HRESULT hr;
+
+    AcquireSRWLockShared(&g_entries_lock);
+    entry = FindEntry(hash, source_len);
+    hr = entry ? CreateFromEntry(entry, shader, errors, constants) : E_FAIL;
+    ReleaseSRWLockShared(&g_entries_lock);
+    return hr;
+}
+
 static HRESULT LoadCache(uint64_t hash, const char *source, UINT source_len, const char *function, const char *profile,
                          DWORD flags, ID3DXBuffer **shader, ID3DXBuffer **errors, ID3DXConstantTable **constants)
 {
-    CacheEntry *entry = FindEntry(hash, source, source_len, function, profile, flags);
+    HRESULT hr = CreateFromMemory(hash, source_len, shader, errors, constants);
 
-    if (!entry) {
+    while (FAILED(hr) && g_pack_loading) {   /* waiting is shorter than compiling */
+        Sleep(1);
+        hr = CreateFromMemory(hash, source_len, shader, errors, constants);
+    }
+    if (FAILED(hr)) {
         char path[MAX_PATH];
         CacheEntry loaded;
 
@@ -300,12 +359,11 @@ static HRESULT LoadCache(uint64_t hash, const char *source, UINT source_len, con
             free(loaded.data);
             return E_FAIL;
         }
-        AddEntry(&loaded);
-        entry = FindEntry(hash, source, source_len, function, profile, flags);
-        if (!entry)
-            return E_FAIL;
+        AddCopy(hash, source_len, EntryBytecode(&loaded), loaded.h.bytecode_len);
+        free(loaded.data);
+        hr = CreateFromMemory(hash, source_len, shader, errors, constants);
     }
-    return CreateFromEntry(entry, shader, errors, constants);
+    return hr;
 }
 
 static void SaveCache(uint64_t hash, const char *source, UINT source_len, const char *function, const char *profile,
@@ -358,7 +416,7 @@ static void SaveCache(uint64_t hash, const char *source, UINT source_len, const 
         DeleteFileA(temp);
         return;
     }
-    Memorize(hash, source, source_len, function, profile, flags, shader);
+    AddCopy(hash, source_len, bytecode, bytecode_len);
 }
 
 HRESULT WINAPI CompilerHook(const char *source, UINT source_len, const D3DXMACRO *defines, ID3DXInclude *include,
@@ -453,7 +511,7 @@ void CompilerInstall(void)
         } else {
             strcpy(slash + 1, "ShaderCache");
             CreateDirectoryA(g_cache_dir, NULL);
-            PreloadCache();
+            g_pack_loading = 1;
         }
     }
     ok = PatchCall(ADDR_COMPILE_VS, CompilerHook);
