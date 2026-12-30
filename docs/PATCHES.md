@@ -193,6 +193,16 @@ The menu camera's y scale, read from the game. Every camera projection is baked 
 
 Effects quality (ini EffectsQuality, read once at start). The effects share one screen copy, capped at 512x512 whatever the resolution is: heat haze and other refraction sample it and the shadow mask is drawn into it. The shadow map is always 640x2048 texels. Both sizes are multiplied. The shadow distance comes from the level data and is doubled for any value above 1; the map has to cover more ground then, so 2 keeps about the original texel density and 4 doubles it.
 
+## Ambient occlusion
+
+Source: display/ambient_occlusion.c
+
+Depth. The game's materials only write a depth target when depth of field is on, so the pass reads the depth buffer itself: the surface at device + 6ECh, which every view binds (sub_6E33A0, sub_6E3650) and sub_6E2170 releases before a device reset, is replaced by one in the INTZ format, which can also be sampled. The first frame after a start or reset only makes the swap. With FSAA on (an old setting, its row is gone) the depth buffer is multisampled and nothing is drawn.
+
+When. sub_4927F0 queues the world and closes its view with the call at 0x492A8A; the HUD (sub_4BBBF0) and menus are later views, so remembering that view's draw list number keeps the effect off them. sub_60AFF0 draws the views, sub_5F02E0 one draw list: parts in the order of their sort key, from all scenes, dynamic objects included. A part names its materials (scene + 50h, first at + 22h, count at + 20h), and the low four bits of a material's flags (+ 40h) are its blend mode: 0 none, 1 to 3 blended, 10 alpha tested. The pass runs after the last part with an unblended material, so glass, glows and particles stay on top of it. Objects made only of blended materials therefore get no occlusion. Bloom and the other post effects (sub_5E6A80) come later.
+
+How. Half resolution: 12 samples around the pixel within 0.3 world units, turned by a 4x4 pattern; then a 4x4 depth-aware average that removes the pattern and multiplies the scene. The projection in use is at 0x280D820 and the viewport at device + 170h: the game creates a pure device (flags 10h | 4 | 40h), on which Windows does not answer GetViewport and other state queries. The scene's alpha is left alone, it holds the glow. The game caches device states, so a state block and the targets are put back afterwards.
+
 ## Input
 
 `src/input/`
@@ -245,7 +255,7 @@ Native "Render Scale", "Window Mode", "VSync" and "Effects Quality" rows on the 
 
 "Tweaks" and "Mods" pages: they share menu table entry 0x406, a placeholder with empty callbacks. The row used to open it selects which content the callbacks draw and update.
 
-The FSAA row (first row of Effects Settings) is hidden: the render scale supersamples the whole frame, and the game's own multisampling cannot work together with its shadow / bloom targets. The single call that draws the row is turned into a no-op and the update wrapper shifts the cursor row by one so the remaining rows reach their original handlers.
+The FSAA row (first row of Effects Settings) is the Ambient Occlusion row: the render scale supersamples the whole frame, and the game's own multisampling cannot work together with its shadow / bloom targets. The single call that draws the row draws ours, and the update wrapper handles row 0 itself; the other rows keep their places.
 
 The Aspect row of Video Settings: hidden while FixAspect is on (nothing left to choose), the game's own row when it is off.
 

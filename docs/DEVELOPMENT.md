@@ -6,7 +6,7 @@ Needs `i686-w64-mingw32-gcc` and `i686-w64-mingw32-g++`.
 
 ```
 make         # build/SagaTweaks.asi
-make test    # Wine: loose files, input, shader cache, patching, device caches (use -j)
+make test    # Wine: loose files, input, shader cache, patching, device caches, ambient occlusion (use -j)
 make harvest # build/SagaHarvest.asi: explicit offline cache generator
 make dist    # build/SagaTweaks.7z
 ```
@@ -21,7 +21,7 @@ make dist    # build/SagaTweaks.7z
 | `support/` | log, patching, timers, asm stub helpers |
 | `game/` | the game's functions, variables and structs, with offsets checked at build time |
 | `framerate/` | FPS limit and frame-rate independence |
-| `display/` | window mode, render scale, aspect ratio, HUD |
+| `display/` | window mode, render scale, aspect ratio, HUD, ambient occlusion |
 | `input/`, `prompts/`, `menus/` | device switching and joining, button glyphs, menu pages |
 | `areas/` | area pool, preloading, grass and emitter tables |
 | `features/` | logo and cutscene skip, saved extras, small game bugs |

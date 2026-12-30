@@ -319,7 +319,7 @@ flags (`+0x5C/0x60/0x64`). A page = a draw function + an update function. Row he
   by a stub that draws Tweaks then Quit; an index map sends the shifted row back to the original
   handler). The main menu fades its rows in; Tweaks uses the same alpha (`dword_921D60[0]`) so it
   fades with them.
-* FSAA row removal: the row-draw call (`0x51242C`) becomes a no-op and the cursor row is shifted
+* FSAA row removal (since replaced by the Ambient Occlusion row): the row-draw call (`0x51242C`) becomes a no-op and the cursor row is shifted
   by one in the wrapper.
 
 ### Input

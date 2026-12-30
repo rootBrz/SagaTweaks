@@ -95,6 +95,7 @@ static void LoadDisplay(void)
     if (g_settings.render_scale != 1.0 && g_settings.window_mode == WINDOW_FULLSCREEN)
         g_settings.window_mode = WINDOW_BORDERLESS; /* a scaled backbuffer needs a windowed device */
     g_settings.effects_quality = ValidEffectsQuality(ReadSetting("EffectsQuality", 1));
+    g_settings.ambient_occlusion = ReadSetting("AmbientOcclusion", 0);
     g_settings.fix_aspect = ReadSetting("FixAspect", 1);
     g_settings.fix_title_aspect = ReadSetting("FixTitleAspect", 1);
     g_settings.cutscene_fov = ReadSetting("CutsceneFOV", 1);
@@ -132,10 +133,10 @@ static void LoadDebug(void)
 static void LogSettings(void)
 {
     Log("ini: MaxFPS=%d LogicHz=%d VSync=%d FixFrameCounters=%d FixJumpPhysics=%d FixContactVelocity=%d "
-        "FixGameplayRates=%d RenderScale=%.2f WindowMode=%d EffectsQuality=%d\n",
+        "FixGameplayRates=%d RenderScale=%.2f WindowMode=%d EffectsQuality=%d AmbientOcclusion=%d\n",
         g_settings.max_fps, g_settings.logic_hz, g_settings.vsync, g_settings.fix_counters, g_settings.fix_physics,
         g_settings.fix_contact, g_settings.fix_gameplay, g_settings.render_scale, g_settings.window_mode,
-        g_settings.effects_quality);
+        g_settings.effects_quality, g_settings.ambient_occlusion);
 }
 
 void LoadSettings(const char *ini_path)

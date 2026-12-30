@@ -2,6 +2,7 @@
 #include "menus/menus.h"
 
 #include "mods/mods.h"
+#include "settings.h"
 #include "support/patch.h"
 
 /* ===== Main menu ===== */
@@ -219,23 +220,29 @@ void OptionsPageInstall(void)
 #define ADDR_FSAA_ROW_CALL 0x0051242C
 #define ADDR_EFFECTS_UPDATE        0x0050F0D0
 #define EFFECTS_UPDATE_HEAD        5
+#define OCCLUSION_ROW 0
 
 static MenuUpdateFn g_stock_effects_update;
 
-/* Render scale smooths the whole picture, and the game's own FSAA breaks its shadows and bloom. */
-static int __cdecl HideFsaaRow(Menu *menu, const char *text, int alpha)
+/* In place of FSAA: render scale smooths the whole picture, and the game's own FSAA breaks its shadows and bloom. */
+static int __cdecl DrawOcclusionRow(Menu *menu, const char *fsaa_text, int fsaa_alpha)
 {
-    (void)menu;
-    (void)text;
-    (void)alpha;
-    return 0;
+    (void)fsaa_text;
+    (void)fsaa_alpha;
+    return GameMenuRow(menu, g_settings.ambient_occlusion ? "Ambient Occlusion: On" : "Ambient Occlusion: Off",
+                       game_menu_alpha);
 }
 
 static int __cdecl UpdateEffectsPage(Menu *menu)
 {
-    if (menu->back)
+    if (menu->back || menu->row != OCCLUSION_ROW)
         return g_stock_effects_update(menu);
-    return UpdateAsRow(menu, g_stock_effects_update, menu->row + 1);
+    if (!IsPressed(menu))
+        return 0;
+    g_settings.ambient_occlusion = !g_settings.ambient_occlusion;
+    SaveSetting("AmbientOcclusion", g_settings.ambient_occlusion);
+    PlaySelectSound();
+    return 0;
 }
 
 int EffectsPageReady(void)
@@ -247,7 +254,7 @@ void EffectsPageInstall(void)
 {
     PatchGroup group = { .name = "Effects Settings page" };
 
-    PatchCall(&group, ADDR_FSAA_ROW_CALL, HideFsaaRow);
+    PatchCall(&group, ADDR_FSAA_ROW_CALL, DrawOcclusionRow);
     HookFunction(&group, ADDR_EFFECTS_UPDATE, UpdateEffectsPage, EFFECTS_UPDATE_HEAD, &g_stock_effects_update);
     FinishPatches(&group);
 }

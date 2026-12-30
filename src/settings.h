@@ -31,6 +31,7 @@ typedef struct Settings {
     int window_mode;
     double render_scale;
     int effects_quality; /* 1, 2 or 4 */
+    int ambient_occlusion;
     int fix_aspect;
     int fix_title_aspect;
     int cutscene_fov;

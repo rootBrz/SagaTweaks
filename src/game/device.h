@@ -24,7 +24,8 @@ typedef struct GraphicsDevice {
     uint8_t unknown_15C[12];
     int refresh_rate;
     uint32_t present_interval;
-    uint8_t unknown_170[1176];
+    D3DVIEWPORT9 viewport; /* as asked for: Direct3D gets it cut to the target */
+    uint8_t unknown_188[1152];
     int desktop_width;
     int desktop_height;
     int desktop_refresh_rate;
@@ -38,12 +39,15 @@ typedef struct GraphicsDevice {
     uint8_t windowed_requested;
     uint8_t unknown_65D[3];
     int mode_index;
+    uint8_t unknown_664[136];
+    IDirect3DSurface9 *depth_surface; /* bound with the backbuffer and the scene's target */
 } GraphicsDevice;
 CHECK_FIELD(GraphicsDevice, device, 4);
 CHECK_FIELD(GraphicsDevice, backbuffer_width, 0x138);
 CHECK_FIELD(GraphicsDevice, windowed, 0x158);
 CHECK_FIELD(GraphicsDevice, refresh_rate, 0x168);
 CHECK_FIELD(GraphicsDevice, present_interval, 0x16C);
+CHECK_FIELD(GraphicsDevice, viewport, 0x170);
 CHECK_FIELD(GraphicsDevice, desktop_width, 0x608);
 CHECK_FIELD(GraphicsDevice, desktop_height, 0x60C);
 CHECK_FIELD(GraphicsDevice, desktop_refresh_rate, 0x610);
@@ -53,6 +57,7 @@ CHECK_FIELD(GraphicsDevice, widescreen, 0x62C);
 CHECK_FIELD(GraphicsDevice, aspect_ratio, 0x630);
 CHECK_FIELD(GraphicsDevice, windowed_requested, 0x65C);
 CHECK_FIELD(GraphicsDevice, mode_index, 0x660);
+CHECK_FIELD(GraphicsDevice, depth_surface, 0x6EC);
 
 /* The game moves its window to this on a device reset; x or y below 0 centres it. */
 typedef struct WindowPlace {
@@ -128,6 +133,7 @@ enum { ASPECT_4_3, ASPECT_16_9, ASPECT_16_10, ASPECT_FROM_SCREEN };
 #define game_custom_lens        AT(uint8_t, 0x00921359)
 #define game_lens               AT(float, 0x00921360) /* focal length */
 #define game_main_projection    ARRAY_AT(const float, 0x0080B748)
+#define game_scene_projection   ARRAY_AT(const float, 0x0280D820) /* of the camera that is drawing */
 
 static inline float GameLensToFov(float lens) { return (float)CDECL_FN(double, 0x005D6CC0, float)(lens); }
 static inline void GameSetTextScale(float x, float y) { CDECL_FN(void, 0x0050E6D0, float, float)(x, y); }

@@ -112,6 +112,8 @@ HRESULT WINAPI CompileShader(const char *source, UINT source_size, const D3DXMAC
 {
     ShaderKey key;
 
+    if (!g_compile)
+        return E_FAIL;
     /* Shader model 3 has flow control; avoiding it makes the compiler unroll large shaders. */
     if (g_settings.fast_shader_compile)
         flags &= ~D3DXSHADER_AVOID_FLOW_CONTROL;
@@ -173,7 +175,7 @@ void CompilerInstall(void)
 {
     PatchGroup group = { .name = "shader compiler and cache" };
 
-    if (!IsWanted() || !LoadCompiler())
+    if (!LoadCompiler() || !IsWanted())
         return;
     OpenCache();
     PatchCall(&group, ADDR_COMPILE_VS_CALL, CompileShader);

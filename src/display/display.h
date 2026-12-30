@@ -31,6 +31,9 @@ void SetRenderScale(double scale);
 int EffectsQualityReady(void);
 void EffectsQualityInstall(void);
 
+int AmbientOcclusionReady(void);
+void AmbientOcclusionInstall(void);
+
 #define ASPECT_16_9_RATIO (16.0 / 9.0)
 
 /* Width / height the picture is laid out for, whatever the Aspect row says. */

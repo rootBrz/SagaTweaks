@@ -79,7 +79,10 @@ build/test_patch.exe: tools/test_patch.c $(TEST_PATCH_SRC) $(HEADERS) | build/ob
 build/test_freeze.exe: tools/test_freeze.cpp $(TEST_FREEZE_OBJ)
 	$(CXX) -O2 -Wall -Wextra -std=c++17 -Isrc -static -static-libgcc -static-libstdc++ -o $@ $^ -ldinput8 $(FREEZE_LIBS)
 
-test: test-mods test-input test-compiler test-patch test-freeze
+build/test_ambient_occlusion.exe: tools/test_ambient_occlusion.c src/display/ambient_occlusion.c $(SUPPORT) $(HEADERS) | build/obj
+	$(CC) $(TEST_CFLAGS) -o $@ $< $(SUPPORT) -ld3d9 -ldxguid
+
+test: test-mods test-input test-compiler test-patch test-freeze test-ambient-occlusion
 
 test-mods: build/test_mods.exe
 	WINEDEBUG=-all wine $<
@@ -93,6 +96,9 @@ test-patch: build/test_patch.exe
 test-freeze: build/test_freeze.exe
 	WINEDEBUG=-all wine $<
 
+test-ambient-occlusion: build/test_ambient_occlusion.exe
+	WINEDEBUG=-all wine $<
+
 SHADERS := $(sort $(wildcard ShaderCache/*.bin))
 
 test-compiler: build/test_compiler.exe build/ShaderCache/shaders.pack
@@ -104,4 +110,4 @@ test-compiler: build/test_compiler.exe build/ShaderCache/shaders.pack
 
 -include $(OBJ:.o=.d) $(CXX_OBJ:.o=.d) build/obj/harvest_tool.d
 
-.PHONY: all dist clean harvest test test-mods test-input test-compiler test-patch test-freeze
+.PHONY: all dist clean harvest test test-mods test-input test-compiler test-patch test-freeze test-ambient-occlusion

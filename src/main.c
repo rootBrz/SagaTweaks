@@ -52,6 +52,7 @@ static const Feature k_features[] = {
     { "render scale", RenderScaleReady, RenderScaleInstall },
     { "title camera", TitleCameraReady, TitleCameraInstall },
     { "effects quality", EffectsQualityReady, EffectsQualityInstall },
+    { "ambient occlusion", AmbientOcclusionReady, AmbientOcclusionInstall },
     { "device hooks", DeviceHooksReady, DeviceHooksInstall },
     { "Tweaks and Mods pages", CustomPageReady, CustomPageInstall },
     { "Video Settings page", VideoPageReady, VideoPageInstall },

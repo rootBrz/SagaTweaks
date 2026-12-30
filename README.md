@@ -19,6 +19,7 @@ Linux.
 - Works with any screen shape, from 4:3 to 32:9, without stretching
 - Ultrawide cutscenes no longer lose the top and bottom of the picture
 - Optional: HUD in the screen corners on ultrawide
+- Optional: ambient occlusion in Effects Settings, soft shadows where bricks and characters meet
 - VSync, window mode and render scale (50-300%) in Video Settings. Render scale replaces FSAA
 
 **Controllers**
@@ -83,6 +84,7 @@ Everything is saved in `SagaTweaks.ini` next to the exe. For on/off settings, 1 
 | `WindowMode` | 0 | 0 fullscreen, 1 windowed, 2 borderless |
 | `RenderScale` | 1.0 | Internal resolution. Anything but 1.0 needs windowed or borderless |
 | `EffectsQuality` | 1 | Shadow and heat haze resolution: 1, 2 or 4. 4 needs a lot of video memory. Restart needed |
+| `AmbientOcclusion` | 0 | Soft shadows where surfaces meet |
 | `FixAspect` | 1 | 0 brings back the game's own aspect ratio setting |
 | `FixTitleAspect` | 1 | Don't stretch the title screen |
 | `CutsceneFOV` | 1 | Don't crop cutscenes on ultrawide |
