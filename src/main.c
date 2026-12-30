@@ -1,109 +1,210 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/*
- * SagaTweaks.asi - quality-of-life patches for LEGO Star Wars: The Complete Saga
- * (Steam build, LEGOStarWarsSaga.exe, 5,472,256 bytes).
- *
- *   startup.c    skip boot logos and the title screen
- *   cutscene.c   skip cutscenes with Start
- *   framerate.c  FPS cap, refresh rate, clock / jump-physics fixes
- *   window.c     VSync and window mode (fullscreen / windowed / borderless)
- *   aspect.c     camera, text and HUD for any aspect ratio; 21:9 and 32:9 in the Aspect row
- *   render.c     render scale (scaled targets, depth twin, virtual backbuffer), D3D9 hooks
- *   prompts.c    Xbox / PlayStation button glyphs, per player
- *   fixes.c      fixes for bugs the game has at any frame rate
- *   input.c      keyboard / gamepad hot-switching, Start-only joining, drop-out recovery
- *   menus.c      Render Scale row, Tweaks and Mods pages, hidden FSAA row
- *   config.c     SagaTweaks.ini
- *   mods.c       loose-file overrides from the game's mods folder
- *   util.c       logging and patching primitives
- *   texdump.c    debug texture dumper
- *   freeze.cpp   WMI / DirectInput caches for device-change freezes
- *   laa.c        first-run decrypted image and LAA patch
- *
- * The exe is SteamStub-packed, so .text is encrypted until the stub hands over to the real
- * entry point. The patch thread waits for the expected code bytes to show up before touching
- * anything. All addresses are for the unpacked image (base 0x400000, no ASLR).
- *
- * Entry point and per-frame orchestration: each module installs its own patches
- * (<Module>Ready checks the expected game bytes, <Module>Install patches) and gets a
- * <Module>Frame call from the hooked main-loop frame call.
- */
-#include "all.h"
+#include "areas/areas.h"
+#include "features/features.h"
+#include "display/display.h"
+#include "framerate/framerate.h"
+#include "freeze/freeze.h"
+#include "game/area.h"
+#include "game/controls.h"
+#include "input/input.h"
+#include "laa.h"
+#include "menus/menus.h"
+#include "mods/mods.h"
+#include "probes/probes.h"
+#include "prompts/prompts.h"
+#include "settings.h"
+#include "shaders/shaders.h"
+#include "support/log.h"
+#include "support/patch.h"
 
-static const uint8_t k_frame_call_orig[5] = { 0xE8, 0x8C, 0xE8, 0xFF, 0xFF };
+#define DECRYPTION_TRIES 120000 /* about 2 minutes, one per millisecond */
 
-static void __cdecl FrameHook(int game, int *out)
+typedef struct Feature {
+    const char *name;
+    int (*is_ready)(void); /* the game's code is decrypted and stock */
+    void (*install)(void);
+} Feature;
+
+static const Feature k_features[] = {
+    { "mod file overrides", OverridesReady, OverridesInstall },
+    { "logo skip", StartupReady, StartupInstall },
+    { "frame limiter", LimiterReady, LimiterInstall },
+    { "refresh rate", RefreshRateReady, RefreshRateInstall },
+    { "clocks", ClocksReady, ClocksInstall },
+    { "foliage", FoliageReady, FoliageInstall },
+    { "collision", CollisionReady, CollisionInstall },
+    { "damping", DampingReady, DampingInstall },
+    { "smoothing", SmoothingReady, SmoothingInstall },
+    { "rounding", RoundingReady, RoundingInstall },
+    { "pushes", PushesReady, PushesInstall },
+    { "counters", CountersReady, CountersInstall },
+    { "rolls", RollsReady, RollsInstall },
+    { "trails", TrailsReady, TrailsInstall },
+    { "particles", ParticlesReady, ParticlesInstall },
+    { "hatch crawl", HatchReady, HatchInstall },
+    { "window mode", WindowReady, WindowInstall },
+    { "VSync", VsyncReady, VsyncInstall },
+    { "aspect ratio", AspectReady, AspectInstall },
+    { "HUD position", AspectHudReady, AspectHudInstall },
+    { "text shape", AspectTextReady, AspectTextInstall },
+    { "flying studs", FlyingStudsReady, FlyingStudsInstall },
+    { "dead zone bar", DeadZoneBarReady, DeadZoneBarInstall },
+    { "render scale", RenderScaleReady, RenderScaleInstall },
+    { "title camera", TitleCameraReady, TitleCameraInstall },
+    { "effects quality", EffectsQualityReady, EffectsQualityInstall },
+    { "device hooks", DeviceHooksReady, DeviceHooksInstall },
+    { "Tweaks and Mods pages", CustomPageReady, CustomPageInstall },
+    { "Video Settings page", VideoPageReady, VideoPageInstall },
+    { "Effects Settings page", EffectsPageReady, EffectsPageInstall },
+    { "Options page", OptionsPageReady, OptionsPageInstall },
+    { "main and pause menu", MainMenuReady, MainMenuInstall },
+    { "gamepad layouts", PadLayoutReady, PadLayoutInstall },
+    { "input hot-switch", HotSwitchReady, NULL },
+    { "players", PlayersReady, PlayersInstall },
+    { "joining", JoinReady, JoinInstall },
+    { "button labels", ButtonLabelsReady, ButtonLabelsInstall },
+    { "extras", ExtrasReady, ExtrasInstall },
+    { "speed blur", SpeedBlurReady, SpeedBlurInstall },
+    { "Jawa sound", JawaSoundReady, JawaSoundInstall },
+    { "shader compiler", CompilerReady, CompilerInstall },
+    { "area preload", PreloadReady, PreloadInstall },
+    { "profiler", ProfileHooksReady, ProfileHooksInstall }, /* over the two above */
+};
+
+/* --- Every frame --- */
+
+static void RescanChangedDevices(void)
 {
-    int cur = game ? *(int *)(game + GAME_CUR_LEVEL_OFS) : 0;
-    int titles = *(int *)ADDR_TITLES_LEVEL;
-
-    StartupFrame(cur, titles);
-    PromptsFrame();
-    FramerateFrame();
-    WindowFrame();
-    AspectFrame();
-    InputFrame(game);
-    if (game)
-        FixesFrame();
-    RenderFrame(cur, titles);
-    CutsceneFrame(game, out, cur, titles);   /* runs the game's own frame (or the cutscene skip) */
+    if (!FreezeTakeRescan())
+        return;
+    GameRequestDeviceRescans(1.0f, 3);
+    Log("device lists changed, game rescan requested\n");
 }
 
-#define PATCH_WAIT_TRIES 120000   /* ~2 minutes at 1 ms */
-
-static DWORD WINAPI PatchThread(LPVOID param)
+static void MeasureFrame(void)
 {
+    PaceFrame();
+    ProfileFrame();
+    if (g_settings.live_ini)
+        PollLiveIni();
+    if (g_settings.log_fps)
+        LogFps();
+}
+
+/* By the first level every other mod has had its turn. */
+static void CheckPatchesOnce(const Area *area)
+{
+    static int checked;
+
+    if (checked || !InLevel(area))
+        return;
+    checked = 1;
+    CheckPatches();
+}
+
+static void __cdecl FrameHook(Area *area, int *out)
+{
+    StartupFrame(area);
+    ButtonLabelsFrame();
+    MeasureFrame();
+    WindowFrame();
+    AspectFrame();
+    RescanChangedDevices();
+    if (g_settings.hot_switch && area)
+        HotSwitchFrame();
+    if (g_settings.fix_hover_attack && area)
+        HoverAttackFrame();
+    RefreshRateFrame();
+    DeviceHooksFrame();
+    if (g_settings.dump_textures)
+        TextureDumpFrame(InLevel(area));
+    CheckPatchesOnce(area);
+    CutsceneSkipFrame(area);
+    ExtrasFrame(area);
+    RunLogicFrame(area, out);
+    PreloadFrame();
+}
+
+/* --- Installation --- */
+
+static const char *FirstUnready(void)
+{
+    int i;
+
+    for (i = 0; i < COUNT(k_features); i++)
+        if (!k_features[i].is_ready())
+            return k_features[i].name;
+    return IsCallTo(ADDR_FRAME_CALL, ADDR_FRAME) ? NULL : "frame hook";
+}
+
+/* SteamStub decrypts the game's code after this thread has started. */
+static int WaitForGameCode(void)
+{
+    const char *unready = FirstUnready();
     int tries;
 
-    (void)param; /* wait for SteamStub to decrypt .text: the expected bytes must be there */
-    for (tries = 0; tries < PATCH_WAIT_TRIES; tries++) {
-        if (StartupReady() && FramerateReady() && WindowReady() && AspectReady() && RenderReady() && MenusReady() && InputReady() &&
-            PromptsReady() && ModsReady() && FixesReady() && ProfileReady() && CompilerReady() && AreaReady() && Matches(ADDR_FRAME_CALL, k_frame_call_orig, sizeof k_frame_call_orig))
-            break;
+    for (tries = 1; unready && tries < DECRYPTION_TRIES; tries++) {
         Sleep(1);
+        unready = FirstUnready();
     }
-    if (tries == PATCH_WAIT_TRIES) {
-        Log("expected code not found, not patching (different exe version?)");
-        return 0;
-    }
-
-    LAAFirstRun();
-    FreezeInstall();
-    ModsInstall();
-    StartupInstall();
-    FramerateInstall();
-    WindowInstall();
-    AspectInstall();
-    RenderInstall();
-    MenusInstall();
-    InputInstall();
-    PromptsInstall();
-    FixesInstall();
-    CompilerInstall();
-    AreaInstall();
-    ProfileInstall();
-    Log(PatchCall(ADDR_FRAME_CALL, FrameHook) ? "frame hook installed" : "frame hook FAILED");
-    CompilerPreload();
+    if (!unready)
+        return 1;
+    LogChangedSite(unready);
+    Log("expected code not found, not patching (different exe version or another mod?)\n");
     return 0;
 }
 
-BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
+static void InstallFrameHook(void)
+{
+    PatchGroup group = { .name = "frame hook" };
+
+    PatchCall(&group, ADDR_FRAME_CALL, FrameHook);
+    FinishPatches(&group);
+}
+
+static DWORD WINAPI PatchGame(LPVOID unused)
+{
+    int i;
+
+    (void)unused;
+    if (!WaitForGameCode())
+        return 0;
+    EnableLargeAddresses();
+    FreezeInstall();
+    for (i = 0; i < COUNT(k_features); i++)
+        if (k_features[i].install)
+            k_features[i].install();
+    JoinTextInstall();
+    AnimationProbeInstall();
+    SweepProbeInstall();
+    InstallFrameHook();
+    PreloadShaders();
+    return 0;
+}
+
+static void LoadFilesBeside(HINSTANCE module)
+{
+    char path[MAX_PATH];
+    char *slash = NULL;
+
+    if (GetModuleFileNameA(module, path, sizeof path))
+        slash = strrchr(path, '\\');
+    if (!slash)
+        return;
+    strcpy(slash + 1, "SagaTweaks.log");
+    OpenLog(path);
+    Log("SagaTweaks " SAGA_VERSION "\n");
+    strcpy(slash + 1, "SagaTweaks.ini");
+    LoadSettings(path);
+}
+
+BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID reserved)
 {
     (void)reserved;
-    if (reason == DLL_PROCESS_ATTACH) {
-        char path[MAX_PATH];
-        char *slash;
-
-        DisableThreadLibraryCalls(inst);
-        if (GetModuleFileNameA(inst, path, MAX_PATH) && (slash = strrchr(path, '\\'))) {
-            strcpy(slash + 1, "SagaTweaks.log");
-            g_log = fopen(path, "w");
-            Log("SagaTweaks " SAGA_VERSION);
-            strcpy(slash + 1, "SagaTweaks.ini");
-            strcpy(g_ini_path, path);
-            ConfigLoad(g_ini_path);
-        }
-        CloseHandle(CreateThread(NULL, 0, PatchThread, NULL, 0, NULL));
-    }
+    if (reason != DLL_PROCESS_ATTACH)
+        return TRUE;
+    DisableThreadLibraryCalls(module);
+    LoadFilesBeside(module);
+    CloseHandle(CreateThread(NULL, 0, PatchGame, NULL, 0, NULL));
     return TRUE;
 }

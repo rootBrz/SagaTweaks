@@ -21,9 +21,9 @@ The mod has a working **persistent D3D9 bytecode cache** populated from every GH
 
 Relevant files:
 
-- `src/compiler.c`, `src/compiler.h`: persistent cache and compiler hook.
-- `src/framerate.c`: portrait slide-in delta is capped at 60 Hz.
-- `src/config.c`: `FastShaderCompile=1`, `ShaderCache=1`, `Profile=0` on the Deck.
+- `src/shaders/`: persistent cache and compiler hook.
+- `src/framerate/clock.c`: portrait slide-in delta is capped at 60 Hz.
+- `src/settings.c`: `FastShaderCompile=1`, `ShaderCache=1`, `Profile=0` on the Deck.
 - `Makefile`: release archive includes `ShaderCache`.
 
 Cache behavior:
@@ -62,13 +62,13 @@ The completed bytecode cache does not fix the tunnel stall by itself. A profiled
 
 The first removal attempt NOPed only the six-byte call at `0x6020D7` but left its `push 0x0A` at `0x6020D5`. Because `Sleep` is stdcall and normally pops that argument, the incomplete patch leaked four stack bytes per texture and explains the subsequent crash. The corrected patch removes all eight bytes (`push` plus call), preserving stack balance. A separate `Sleep(1)` test preserved the call but did not improve the stutter; the complete, stack-balanced removal is now active for gameplay verification.
 
-The `WaitForStreaming` experiment was removed. It held gameplay in `FramerateGameFrame` and skipped `sub_4927F0` while streaming; `sub_4927F0` is the renderer, so skipping it directly produced the reported black screen. Neither suppression addresses the texture-loop delay. The separate portrait delta-cap patch was also reverted to restore the original FPS behavior.
+The `WaitForStreaming` experiment was removed. It held gameplay in `RunLogicFrame` and skipped `sub_4927F0` while streaming; `sub_4927F0` is the renderer, so skipping it directly produced the reported black screen. Neither suppression addresses the texture-loop delay. The separate portrait delta-cap patch was also reverted to restore the original FPS behavior.
 
 `Profile=1` now initializes safely and logs per-second lock, texture, shader and Present timings if another stall remains. It logs each `area load begin/end` with area ID, thread ID, elapsed milliseconds, and `MAIN` versus `worker`. It also logs `area activate begin/end` for the main-thread `sub_5601A0` setup. Hooks patch the main call at `0x4930D1`, the queued worker pointer at `0x560A1B`, and activation call at `0x4930F0`, then call the original addresses directly. An earlier trampoline over `sub_560630` was invalid because its first instruction is a relative call; that profiler bug caused a startup crash and was removed.
 
 Live measurements showed worker loads of **185–218 ms**, activation of only **0–1 ms**, no main-thread loads, and no shader misses. Area 221 was already preloaded while standing in area 222. NOPing the `dword_951388` gameplay-update skip at `0x493453` did not improve the symptom and was reverted. Whole-frame profiling found no frame over 30 ms and area cleanup of at most 15 ms, so the visible pause is not a single blocked main frame. Enhanced Graphics was observed at mode `2`; a standard-graphics A/B uses mode `1` for subsequent area loads.
 
-`src/area.c` contains a dynamic pool controlled by `PreloadAllAreas` (default **1**); 0 installs no hooks and preserves original two-buffer behavior as a rollback. Initial activation reads the current area's validated transition-record pointer/count (`+0x4698/+0x469C`), deduplicates only the IDs present in those records, and skips the titles level. It does not probe a guessed global table range. Buffer headers are page-aligned 20,908-byte allocations. `PreloadMemoryMB` limits additional committed memory (default **512**, clamped 64–2048 MiB); if process-memory reporting fails, at most eight areas are preloaded. Buffer selection reuses matching loaded IDs, uses empty buffers, then evicts the least-recently-used inactive area. Reset frees the pool and cleanup releases its resources. The user confirmed the dynamic build works in an initial runtime test; chapter reset, other levels, device resets, and extended sessions still require verification.
+`src/areas/pool.c` and `src/areas/preload.c` contains a dynamic pool controlled by `PreloadAllAreas` (default **1**); 0 installs no hooks and preserves original two-buffer behavior as a rollback. Initial activation reads the current area's validated transition-record pointer/count (`+0x4698/+0x469C`), deduplicates only the IDs present in those records, and skips the titles level. It does not probe a guessed global table range. Buffer headers are page-aligned 20,908-byte allocations. `PreloadMemoryMB` limits additional committed memory (default **512**, clamped 64–2048 MiB); if process-memory reporting fails, at most eight areas are preloaded. Buffer selection reuses matching loaded IDs, uses empty buffers, then evicts the least-recently-used inactive area. Reset frees the pool and cleanup releases its resources. The user confirmed the dynamic build works in an initial runtime test; chapter reset, other levels, device resets, and extended sessions still require verification.
 
 The compiler hook also logs every eligible runtime cache miss before compilation, including its filename hash, entry point, profile, compile flags, and source length. A second line records the compiler HRESULT and elapsed milliseconds. No scene/material name is available at this hook; the hash identifies the resulting cache file.
 

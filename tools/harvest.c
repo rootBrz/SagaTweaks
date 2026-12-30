@@ -1,215 +1,271 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Explicit offline cache generator. This file is linked into SagaHarvest.asi, never SagaTweaks.asi. */
-#include "all.h"
+/* Offline generator of the shader cache: builds SagaHarvest.asi, which is never part of SagaTweaks.asi. */
+#include "game/area.h"
+#include "mods/mods.h"
+#include "settings.h"
+#include "shaders/shaders.h"
+#include "support/log.h"
+#include "support/patch.h"
 
-#define ADDR_SCENE_LOAD 0x005EF7F0u
-#define ADDR_SCENE_FREE 0x005EF880u
-#define ADDR_NORMALIZE 0x00745410u
-#define ADDR_SHADER_BUILD 0x00745760u
-#define ADDR_SHADER_FREE 0x00744010u
-#define ADDR_SHADER_MANAGER 0x0297CC6Cu
 #define ARENA_SIZE (192u * 1024u * 1024u)
-#define PATCH_WAIT_TRIES 120000
+#define DECRYPTION_TRIES 120000
+#define FRAMES_BEFORE_HARVEST 120
 
-typedef void *(__cdecl *SceneLoadFn)(uint32_t *, uintptr_t, const char *);
-typedef float *(__attribute__((thiscall)) *NormalizeFn)(void *, void *, void *);
-typedef char (__attribute__((thiscall)) *BuildShaderFn)(void *, void **, char, void *, int);
+typedef struct Material {
+    uint8_t unknown_0[0xB4];
+    uint8_t shader_record[1];
+} Material;
+CHECK_FIELD(Material, shader_record, 0xB4);
 
-typedef struct RenderConfig {
-    uint8_t shadow, normal, motion, depth, targets;
-} RenderConfig;
+typedef struct Scene {
+    uint8_t unknown_0[12];
+    Material **materials;
+    int material_count;
+} Scene;
+CHECK_FIELD(Scene, materials, 12);
+CHECK_FIELD(Scene, material_count, 16);
 
-static const RenderConfig k_configs[] = {
-    { 0, 0, 0, 0, 1 },
-    { 0, 0, 0, 1, 3 },
-    { 0, 0, 0, 1, 2 },
-    { 0, 1, 0, 1, 3 },
-    { 0, 0, 1, 1, 3 },
-    { 1, 0, 0, 1, 1 },
+/* What the renderer asks for beside the material. */
+typedef struct ShaderRequest {
+    void *record;
+    uint32_t unknown_4[2];
+    uint32_t shadow;
+    uint32_t normal;
+    uint32_t motion;
+    uint32_t depth;
+    uint32_t targets;
+} ShaderRequest;
+CHECK_FIELD(ShaderRequest, shadow, 12);
+CHECK_SIZE(ShaderRequest, 32);
+
+typedef struct ShaderManager ShaderManager;
+typedef struct GameShader {
+    uint8_t unknown_0[1240];
+} GameShader;
+
+#define game_shader_manager AT(ShaderManager *, 0x0297CC6C)
+
+static Scene *GameLoadScene(uint32_t *arena, uint32_t arena_end, const char *path)
+{
+    return CDECL_FN(Scene *, 0x005EF7F0, uint32_t *, uint32_t, const char *)(arena, arena_end, path);
+}
+
+static void GameFreeScene(Scene *scene)
+{
+    CDECL_FN(void, 0x005EF880, Scene *)(scene);
+}
+
+static void GameNormalizeRecord(void *record, void *state)
+{
+    THISCALL_FN(float *, 0x00745410, ShaderManager *, void *, void *)(game_shader_manager, record, state);
+}
+
+static int GameBuildShader(ShaderRequest *request, GameShader *shader)
+{
+    return THISCALL_FN(char, 0x00745760, ShaderManager *, ShaderRequest *, char, GameShader *, int)(
+        game_shader_manager, request, (char)request->shadow, shader, 0);
+}
+
+static void GameFreeShader(GameShader *shader)
+{
+    CDECL_FN(void, 0x00744010, GameShader *)(shader);
+}
+
+/* Every combination the renderer uses. */
+static const ShaderRequest k_requests[] = {
+    { .targets = 1 },
+    { .depth = 1, .targets = 3 },
+    { .depth = 1, .targets = 2 },
+    { .normal = 1, .depth = 1, .targets = 3 },
+    { .motion = 1, .depth = 1, .targets = 3 },
+    { .shadow = 1, .depth = 1, .targets = 1 },
 };
 
-static int SceneCleanupUnsupported(const char *path)
+/* The Settings of the mod: only the shader options count here. */
+Settings g_settings = { .fast_shader_compile = 1, .shader_cache = 1 };
+
+typedef struct Totals {
+    unsigned scenes;
+    unsigned failed_scenes;
+    unsigned materials;
+    unsigned builds;
+    unsigned failed_builds;
+} Totals;
+
+static Totals g_totals;
+static void *g_arena;
+static char g_manifest_path[MAX_PATH];
+
+static void Fail(const char *reason)
 {
-    /* These companion scenes build successfully, but sub_5EF880 expects live-game resource registration. */
+    Log("harvest: %s\n", reason);
+    ExitProcess(1);
+}
+
+/* These build, but freeing them expects resources that only the running game has registered. */
+static int CannotBeFreed(const char *path)
+{
     return !_stricmp(path, "CHARS\\DROIDTRIFIGHTER\\DROIDTRIFIGHTER_PC.GSC") ||
            !_stricmp(path, "CHARS\\VULTUREDROID\\VULTUREDROID_PC.GSC") ||
            !_stricmp(path, "LEVELS\\BONUS_GUNSHIP\\BONUS_GUNSHIP_B_PC.GSC");
 }
 
-static int HarvestScene(void **arena, const char *path, unsigned *materials, unsigned *builds, unsigned *failed_builds)
+static void BuildShader(Material *material, const ShaderRequest *settings, GameShader *shader)
 {
-    SceneLoadFn load = (SceneLoadFn)ADDR_SCENE_LOAD;
-    NormalizeFn normalize = (NormalizeFn)ADDR_NORMALIZE;
-    BuildShaderFn build = (BuildShaderFn)ADDR_SHADER_BUILD;
-    uint32_t current = (uint32_t)(uintptr_t)*arena;
-    uint32_t end = current + ARENA_SIZE;
-    void *scene = load(&current, end, path);
-    void **mtls, *shader;
-    void *filter[8] = { 0 };
     uint8_t state[68] = { 0 };
-    int i, count;
-    size_t c;
+    ShaderRequest request = *settings;
+
+    request.record = material->shader_record;
+    GameNormalizeRecord(request.record, state);
+    if (GameBuildShader(&request, shader)) {
+        GameFreeShader(shader);
+        g_totals.builds++;
+    } else {
+        g_totals.failed_builds++;
+    }
+    memset(shader, 0, sizeof *shader);
+}
+
+static void BuildShaders(const Scene *scene, GameShader *shader)
+{
+    int material;
+    int request;
+
+    for (material = 0; material < scene->material_count; material++) {
+        if (!scene->materials[material])
+            continue;
+        g_totals.materials++;
+        for (request = 0; request < COUNT(k_requests); request++)
+            BuildShader(scene->materials[material], &k_requests[request], shader);
+    }
+}
+
+/* The old arena stays: the game may still point into it. */
+static void ReplaceArena(void)
+{
+    g_arena = malloc(ARENA_SIZE);
+    if (!g_arena)
+        Fail("replacement arena allocation FAILED");
+    Log("harvest: scene arena retired\n");
+}
+
+static int HarvestScene(const char *path)
+{
+    uint32_t arena = (uint32_t)(uintptr_t)g_arena;
+    Scene *scene = GameLoadScene(&arena, arena + ARENA_SIZE, path);
+    GameShader *shader;
 
     if (!scene)
         return 0;
-    mtls = *(void ***)((uint8_t *)scene + 12);
-    count = *(int *)((uint8_t *)scene + 16);
-    shader = calloc(1, 1240);
-    if (!shader || !*(void **)ADDR_SHADER_MANAGER) {
-        free(shader);
-        ((void (__cdecl *)(void *))ADDR_SCENE_FREE)(scene);
+    shader = game_shader_manager ? calloc(1, sizeof *shader) : NULL;
+    if (!shader) {
+        GameFreeScene(scene);
         return 0;
     }
-    for (i = 0; i < count; i++) {
-        if (!mtls[i])
-            continue;
-        (*materials)++;
-        filter[0] = (uint8_t *)mtls[i] + 0xB4;
-        for (c = 0; c < sizeof k_configs / sizeof k_configs[0]; c++) {
-            char result;
-
-            filter[3] = (void *)(uintptr_t)k_configs[c].shadow;
-            filter[4] = (void *)(uintptr_t)k_configs[c].normal;
-            filter[5] = (void *)(uintptr_t)k_configs[c].motion;
-            filter[6] = (void *)(uintptr_t)k_configs[c].depth;
-            filter[7] = (void *)(uintptr_t)k_configs[c].targets;
-            normalize(*(void **)ADDR_SHADER_MANAGER, filter[0], state);
-            result = build(*(void **)ADDR_SHADER_MANAGER, filter, (char)k_configs[c].shadow, shader, 0);
-            if (result) {
-                ((void (__cdecl *)(void *))ADDR_SHADER_FREE)(shader);
-                (*builds)++;
-            } else {
-                (*failed_builds)++;
-            }
-            memset(shader, 0, 1240);
-        }
-    }
+    BuildShaders(scene, shader);
     free(shader);
-    if (SceneCleanupUnsupported(path)) {
-        void *fresh = malloc(ARENA_SIZE);
-
-        if (!fresh) {
-            Log("harvest: replacement arena allocation FAILED");
-            ExitProcess(1);
-        }
-        *arena = fresh;   /* Retain the old arena: live-game resource pointers may still reference it. */
-        Log("harvest: scene arena retired");
-        return 1;
-    }
-    ((void (__cdecl *)(void *))ADDR_SCENE_FREE)(scene);
+    if (CannotBeFreed(path))
+        ReplaceArena();
+    else
+        GameFreeScene(scene);
     return 1;
+}
+
+static void LogTotals(const char *label)
+{
+    Log("harvest: %s%u scenes, %u materials, %u successful builds, %u failed scenes, %u failed builds\n", label,
+        g_totals.scenes, g_totals.materials, g_totals.builds, g_totals.failed_scenes, g_totals.failed_builds);
+}
+
+static void HarvestLine(const char *path)
+{
+    g_totals.scenes++;
+    Log("harvest: scene %u begin: %s\n", g_totals.scenes, path);
+    if (HarvestScene(path)) {
+        Log("harvest: scene %u end: %s\n", g_totals.scenes, path);
+    } else {
+        g_totals.failed_scenes++;
+        Log("harvest: scene load FAILED: %s\n", path);
+    }
+    if (g_totals.scenes % 10 == 0)
+        LogTotals("");
 }
 
 static void HarvestAll(void)
 {
-    char manifest[MAX_PATH], line[256], *slash;
-    FILE *file;
-    void *arena;
-    unsigned scenes = 0, failed_scenes = 0, materials = 0, builds = 0, failed_builds = 0;
-    int status;
+    FILE *manifest = fopen(g_manifest_path, "r");
+    char path[256];
 
-    strcpy(manifest, g_ini_path);
-    slash = strrchr(manifest, '\\');
-    if (!slash)
-        ExitProcess(1);
-    strcpy(slash + 1, "shader_assets.txt");
-    file = fopen(manifest, "r");
-    if (!file) {
-        Log("harvest: shader_assets.txt not found");
-        ExitProcess(1);
+    if (!manifest)
+        Fail("shader_assets.txt not found");
+    g_arena = malloc(ARENA_SIZE);
+    if (!g_arena)
+        Fail("arena allocation FAILED");
+    Log("harvest: begin\n");
+    while (fgets(path, sizeof path, manifest)) {
+        path[strcspn(path, "\r\n")] = 0;
+        if (path[0])
+            HarvestLine(path);
     }
-    arena = malloc(ARENA_SIZE);
-    if (!arena) {
-        fclose(file);
-        Log("harvest: arena allocation FAILED");
-        ExitProcess(1);
-    }
-    Log("harvest: begin");
-    while (fgets(line, sizeof line, file)) {
-        size_t len = strlen(line);
-        char detail[320];
-
-        while (len && (line[len - 1] == '\r' || line[len - 1] == '\n'))
-            line[--len] = 0;
-        if (!len)
-            continue;
-        scenes++;
-        snprintf(detail, sizeof detail, "harvest: scene %u begin: %s", scenes, line);
-        Log(detail);
-        if (!HarvestScene(&arena, line, &materials, &builds, &failed_builds)) {
-            failed_scenes++;
-            snprintf(detail, sizeof detail, "harvest: scene load FAILED: %s", line);
-            Log(detail);
-        } else {
-            snprintf(detail, sizeof detail, "harvest: scene %u end: %s", scenes, line);
-            Log(detail);
-        }
-        if (!(scenes % 10)) {
-            snprintf(detail, sizeof detail, "harvest: %u scenes, %u materials, %u successful builds, %u failed scenes, %u failed builds",
-                     scenes, materials, builds, failed_scenes, failed_builds);
-            Log(detail);
-        }
-    }
-    fclose(file);
-    free(arena);
-    status = failed_scenes || failed_builds;
-    {
-        char summary[192];
-
-        snprintf(summary, sizeof summary, "harvest: complete: %u scenes, %u materials, %u successful builds, %u failed scenes, %u failed builds",
-                 scenes, materials, builds, failed_scenes, failed_builds);
-        Log(summary);
-    }
-    ExitProcess(status);
+    fclose(manifest);
+    LogTotals("complete: ");
+    ExitProcess(g_totals.failed_scenes || g_totals.failed_builds);
 }
 
-static void __cdecl FrameHook(int game, int *out)
+static void __cdecl FrameHook(Area *area, int *out)
 {
-    static unsigned frame;
+    static int frames;
 
-    if (++frame == 120)
+    if (++frames == FRAMES_BEFORE_HARVEST)
         HarvestAll();
-    ((FrameFn)ADDR_FRAME_FUNC)(game, out);
+    GameFrame(area, out);
 }
 
-static DWORD WINAPI PatchThread(LPVOID param)
+static int IsReady(void)
 {
-    static const uint8_t frame_call[] = { 0xE8, 0x8C, 0xE8, 0xFF, 0xFF };
+    return GetModuleHandleA("d3dx9_35.dll") && game_shader_manager && CompilerReady() && OverridesReady() &&
+           IsCallTo(ADDR_FRAME_CALL, ADDR_FRAME);
+}
+
+static DWORD WINAPI PatchGame(LPVOID unused)
+{
+    PatchGroup group = { .name = "harvest: frame hook" };
     int tries;
 
-    (void)param;
-    for (tries = 0; tries < PATCH_WAIT_TRIES; tries++) {
-        if (GetModuleHandleA("d3dx9_35.dll") && *(void **)ADDR_SHADER_MANAGER && CompilerReady() && ModsReady() &&
-            Matches(ADDR_FRAME_CALL, frame_call, sizeof frame_call))
-            break;
+    (void)unused;
+    for (tries = 0; !IsReady(); tries++) {
+        if (tries == DECRYPTION_TRIES) {
+            Log("harvest: expected game code or shader manager not found\n");
+            return 0;
+        }
         Sleep(1);
     }
-    if (tries == PATCH_WAIT_TRIES) {
-        Log("harvest: expected game code or shader manager not found");
-        return 0;
-    }
-    ModsInstall();
+    OverridesInstall();
     CompilerInstall();
-    CompilerPreload();
-    Log(PatchCall(ADDR_FRAME_CALL, FrameHook) ? "harvest: frame hook installed" : "harvest: frame hook FAILED");
+    PreloadShaders();
+    PatchCall(&group, ADDR_FRAME_CALL, FrameHook);
+    FinishPatches(&group);
     return 0;
 }
 
-BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
+BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID reserved)
 {
-    (void)reserved;
-    if (reason == DLL_PROCESS_ATTACH) {
-        char path[MAX_PATH];
-        char *slash;
+    char path[MAX_PATH];
+    char *slash = NULL;
 
-        DisableThreadLibraryCalls(inst);
-        if (GetModuleFileNameA(NULL, path, sizeof path) && (slash = strrchr(path, '\\'))) {
-            strcpy(g_ini_path, path);
-            strcpy(slash + 1, "SagaHarvest.log");
-            g_log = fopen(path, "w");
-            Log("SagaHarvest " SAGA_VERSION);
-        }
-        CloseHandle(CreateThread(NULL, 0, PatchThread, NULL, 0, NULL));
-    }
+    (void)reserved;
+    if (reason != DLL_PROCESS_ATTACH)
+        return TRUE;
+    DisableThreadLibraryCalls(module);
+    if (GetModuleFileNameA(NULL, path, sizeof path))
+        slash = strrchr(path, '\\');
+    if (!slash)
+        return TRUE;
+    strcpy(slash + 1, "shader_assets.txt");
+    strcpy(g_manifest_path, path);
+    strcpy(slash + 1, "SagaHarvest.log");
+    OpenLog(path);
+    Log("SagaHarvest " SAGA_VERSION "\n");
+    CloseHandle(CreateThread(NULL, 0, PatchGame, NULL, 0, NULL));
     return TRUE;
 }

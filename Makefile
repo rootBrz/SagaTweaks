@@ -5,31 +5,36 @@ CFLAGS = -O2 -Wall -Wextra -MMD -MP -Isrc -DSAGA_VERSION=\"$(VERSION)\"
 CXXFLAGS = $(CFLAGS) -std=c++17
 LDFLAGS = -shared -s -static-libgcc -lpsapi
 
-SRC := $(wildcard src/*.c)
+SRC := $(shell find src -name '*.c')
 OBJ := $(SRC:src/%.c=build/obj/%.o)
-FREEZE_SRC := $(wildcard src/freeze/*.cpp)
-FREEZE_OBJ := $(FREEZE_SRC:src/freeze/%.cpp=build/obj/freeze/%.o)
+CXX_SRC := $(shell find src -name '*.cpp')
+CXX_OBJ := $(CXX_SRC:src/%.cpp=build/obj/%.o)
+FREEZE_LIBS := -lsetupapi -lcfgmgr32 -lole32 -loleaut32 -lwbemuuid -ldxguid
+
+SUPPORT := $(wildcard src/support/*.c)
+HARVEST_SRC := $(SUPPORT) $(wildcard src/shaders/*.c src/mods/*.c) src/probes/profile.c
 
 all: build/SagaTweaks.asi
 
-build/SagaTweaks.asi: $(OBJ) $(FREEZE_OBJ)
-	$(CXX) $(LDFLAGS) -static -static-libstdc++ -o $@ $^ -lsetupapi -lcfgmgr32 -lole32 -loleaut32 -lwbemuuid -ldxguid
+build/SagaTweaks.asi: $(OBJ) $(CXX_OBJ)
+	$(CXX) $(LDFLAGS) -static -static-libstdc++ -o $@ $^ $(FREEZE_LIBS)
 
 harvest: build/SagaHarvest.asi
 
-build/SagaHarvest.asi: build/obj/harvest_tool.o build/obj/compiler.o build/obj/util.o build/obj/mods.o build/obj/profile.o
+build/SagaHarvest.asi: build/obj/harvest_tool.o $(HARVEST_SRC:src/%.c=build/obj/%.o)
 	$(CC) $(LDFLAGS) -o $@ $^
 
-build/obj/harvest_tool.o: tools/harvest.c | build/obj
+build/obj/harvest_tool.o: tools/harvest.c VERSION | build/obj
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 build/obj/main.o: VERSION
 
-build/obj/%.o: src/%.c | build/obj
+build/obj/%.o: src/%.c
+	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-build/obj/freeze/%.o: src/freeze/%.cpp | build/obj
-	mkdir -p $(@D)
+build/obj/%.o: src/%.cpp
+	@mkdir -p $(@D)
 	$(CXX) $(CXXFLAGS) -c -o $@ $<
 
 build/obj:
@@ -49,20 +54,44 @@ dist: all build/SagaLAA.exe build/ShaderCache/shaders.pack
 clean:
 	rm -rf build
 
-build/test_mods.exe: tools/test_mods.c src/mods.c src/mods.h | build/obj
-	$(CC) -O2 -Wall -Wextra -Isrc -static-libgcc -o $@ tools/test_mods.c
+TEST_CFLAGS := -O2 -Wall -Wextra -Isrc -static-libgcc
+HEADERS := $(shell find src -name '*.h')
 
-test: build/test_mods.exe
+# The tests include the files they test; the rest of what those need is listed here.
+TEST_MODS_SRC := $(SUPPORT) src/probes/profile.c
+TEST_INPUT_SRC := $(SUPPORT) src/settings.c src/probes/input_state.c
+TEST_COMPILER_SRC := $(SUPPORT)
+TEST_PATCH_SRC := $(SUPPORT)
+TEST_FREEZE_OBJ := $(filter build/obj/freeze/%,$(CXX_OBJ)) build/obj/settings.o build/obj/support/log.o
+
+build/test_mods.exe: tools/test_mods.c $(TEST_MODS_SRC) $(wildcard src/mods/*.c) $(HEADERS) | build/obj
+	$(CC) $(TEST_CFLAGS) -o $@ $< $(TEST_MODS_SRC)
+
+build/test_input.exe: tools/test_input.c $(TEST_INPUT_SRC) $(wildcard src/input/*.c) $(HEADERS) | build/obj
+	$(CC) $(TEST_CFLAGS) -o $@ $< $(TEST_INPUT_SRC)
+
+build/test_compiler.exe: tools/test_compiler.c $(TEST_COMPILER_SRC) $(wildcard src/shaders/*.c) $(HEADERS) | build/obj
+	$(CC) $(TEST_CFLAGS) -o $@ $< $(TEST_COMPILER_SRC)
+
+build/test_patch.exe: tools/test_patch.c $(TEST_PATCH_SRC) $(HEADERS) | build/obj
+	$(CC) $(TEST_CFLAGS) -o $@ $< $(TEST_PATCH_SRC)
+
+build/test_freeze.exe: tools/test_freeze.cpp $(TEST_FREEZE_OBJ)
+	$(CXX) -O2 -Wall -Wextra -std=c++17 -Isrc -static -static-libgcc -static-libstdc++ -o $@ $^ -ldinput8 $(FREEZE_LIBS)
+
+test: test-mods test-input test-compiler test-patch test-freeze
+
+test-mods: build/test_mods.exe
 	WINEDEBUG=-all wine $<
-
-build/test_input.exe: tools/test_input.c src/input.c src/input.h | build/obj
-	$(CC) -O2 -Wall -Wextra -Isrc -static-libgcc -o $@ tools/test_input.c
 
 test-input: build/test_input.exe
 	WINEDEBUG=-all wine $<
 
-build/test_compiler.exe: tools/test_compiler.c src/compiler.c src/compiler.h | build/obj
-	$(CC) -O2 -Wall -Wextra -Isrc -static-libgcc -o $@ tools/test_compiler.c
+test-patch: build/test_patch.exe
+	WINEDEBUG=-all wine $<
+
+test-freeze: build/test_freeze.exe
+	WINEDEBUG=-all wine $<
 
 SHADERS := $(sort $(wildcard ShaderCache/*.bin))
 
@@ -73,12 +102,6 @@ test-compiler: build/test_compiler.exe build/ShaderCache/shaders.pack
 	rm -f build/test-cache/*
 	rmdir build/test-cache
 
-build/test_freeze.exe: tools/test_freeze.cpp src/freeze/freeze.cpp src/freeze.h | build/obj
-	$(CXX) -O2 -Wall -Wextra -std=c++17 -Isrc -static -static-libgcc -static-libstdc++ -o $@ tools/test_freeze.cpp src/freeze/freeze.cpp -ldinput8 -lsetupapi -lcfgmgr32 -lole32 -loleaut32 -lwbemuuid -ldxguid
+-include $(OBJ:.o=.d) $(CXX_OBJ:.o=.d) build/obj/harvest_tool.d
 
-test-freeze: build/test_freeze.exe
-	WINEDEBUG=-all wine $<
-
--include $(OBJ:.o=.d) $(FREEZE_OBJ:.o=.d) build/obj/harvest_tool.d
-
-.PHONY: all dist clean test test-input test-compiler test-freeze harvest
+.PHONY: all dist clean harvest test test-mods test-input test-compiler test-patch test-freeze

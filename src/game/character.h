@@ -1,0 +1,228 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#pragma once
+#include "support/common.h"
+
+typedef struct CharacterData {
+    uint8_t unknown_0[36];
+    float gravity; /* negative */
+    uint8_t unknown_40[192];
+    int16_t idle_sound; /* -1 = none */
+    uint8_t unknown_234[52];
+    uint8_t idle_pause;
+} CharacterData;
+CHECK_FIELD(CharacterData, gravity, 36);
+CHECK_FIELD(CharacterData, idle_sound, 0xE8);
+CHECK_FIELD(CharacterData, idle_pause, 0x11E);
+
+typedef struct CharacterType {
+    uint8_t unknown_0[4];
+    uint8_t flags;
+    uint8_t unknown_5[31];
+    const CharacterData *data;
+} CharacterType;
+CHECK_FIELD(CharacterType, flags, 4);
+CHECK_FIELD(CharacterType, data, 36);
+
+#define TYPE_HOVER_JUMP 0x40 /* astromech droids */
+
+typedef struct Crank {
+    uint8_t unknown_0[124];
+    uint16_t angle; /* 65536 per turn */
+    uint8_t unknown_126[2];
+    uint16_t previous_angle;
+    uint8_t unknown_130[2];
+    uint32_t flags;
+} Crank;
+CHECK_FIELD(Crank, angle, 124);
+CHECK_FIELD(Crank, previous_angle, 128);
+CHECK_FIELD(Crank, flags, 132);
+
+typedef struct PadInput {
+    uint8_t unknown_0[4];
+    uint32_t buttons;
+} PadInput;
+
+typedef struct Character {
+    uint8_t unknown_0[84];
+    const CharacterType *type;
+    uint8_t unknown_88[4];
+    float position[3];
+    float velocity[3];
+    uint8_t unknown_116[16];
+    float unknown_132;
+    uint8_t unknown_136[32];
+    float height_scale;
+    uint8_t unknown_172[232];
+    float unknown_404;
+    uint8_t unknown_408[100];
+    uint32_t flags;
+    uint8_t unknown_512[28];
+    float floor_height;
+    uint8_t unknown_544[94];
+    int16_t unknown_638;
+    uint8_t unknown_640;
+    int8_t on_ground;
+    uint8_t unknown_642[1226];
+    float unknown_1868;
+    uint8_t unknown_1872[44];
+    float crawl_time;
+    uint8_t unknown_1920[4];
+    float crawl_duration;
+    uint8_t unknown_1928[16];
+    Crank *crank;
+    uint8_t unknown_1948[23];
+    int8_t crawl_from;
+    int8_t crawl_to;
+    int8_t state;
+    int8_t grip;
+    uint8_t unknown_1975;
+    uint8_t unknown_1976;
+    uint8_t unknown_1977[1259];
+    const PadInput *input;
+    uint8_t unknown_3240[284];
+    float wall_push_time;
+    uint8_t unknown_3528[106];
+    int8_t hover_phase;
+    uint8_t unknown_3635[445];
+    float height_offset;
+    uint8_t unknown_4084[92];
+    uint8_t sweep_flags[136];
+} Character;
+CHECK_FIELD(Character, type, 84);
+CHECK_FIELD(Character, position, 92);
+CHECK_FIELD(Character, velocity, 104);
+CHECK_FIELD(Character, unknown_132, 132);
+CHECK_FIELD(Character, height_scale, 168);
+CHECK_FIELD(Character, unknown_404, 404);
+CHECK_FIELD(Character, flags, 508);
+CHECK_FIELD(Character, floor_height, 540);
+CHECK_FIELD(Character, unknown_638, 638);
+CHECK_FIELD(Character, on_ground, 641);
+CHECK_FIELD(Character, unknown_1868, 1868);
+CHECK_FIELD(Character, crawl_time, 1916);
+CHECK_FIELD(Character, crawl_duration, 1924);
+CHECK_FIELD(Character, crank, 1944);
+CHECK_FIELD(Character, crawl_from, 1971);
+CHECK_FIELD(Character, state, 1973);
+CHECK_FIELD(Character, unknown_1976, 1976);
+CHECK_FIELD(Character, input, 3236);
+CHECK_FIELD(Character, wall_push_time, 3524);
+CHECK_FIELD(Character, hover_phase, 3634);
+CHECK_FIELD(Character, height_offset, 4080);
+CHECK_FIELD(Character, sweep_flags, 4176);
+CHECK_SIZE(Character, 4312);
+
+#define CHARACTER_PLAYED 0x80 /* flags: a player controls it */
+#define STATE_JUMPING    0
+
+#define HOVER_RISING  1
+#define HOVER_FALLING 3
+
+#define MAX_PLAYERS 4
+
+#define game_players         ARRAY_AT(Character *, 0x0093D7F0)
+#define game_character_count AT(int, 0x0093D500)
+#define game_characters      AT(Character *, 0x0093D504)
+#define game_state_cranking  AT(int, 0x00802850) /* the id of that state, -1 = none */
+
+static inline int IsPlayed(const Character *character) { return character && (character->flags & CHARACTER_PLAYED); }
+
+/* The character a position pointer from the game belongs to. */
+static inline Character *CharacterAt(float *position)
+{
+    return (Character *)((uint8_t *)position - offsetof(Character, position));
+}
+
+static inline void GameDropPlayer(int player) { CDECL_FN(void, 0x00427CD0, int, int, int, int)(player, 1, 0, 0); }
+
+static inline void GameIdleSound(Character *character, int sound, float pause)
+{
+    CDECL_FN(void, 0x00547CB0, Character *, int, float)(character, sound, pause);
+}
+
+typedef struct ObstacleAnimation {
+    uint8_t unknown_0[12];
+    int state; /* a floor button: 0 up, 1 pressing, 2 down, 3 releasing */
+} ObstacleAnimation;
+
+typedef struct Obstacle {
+    uint8_t unknown_0[28];
+    float position[3];
+    uint8_t unknown_40[12];
+    const ObstacleAnimation *animation;
+    uint32_t target;
+    float hold_time;
+    float time_left;
+    uint8_t unknown_68[77];
+    int8_t type;
+    uint8_t unknown_146[6];
+    int triggered;
+    uint32_t flags;
+} Obstacle;
+CHECK_FIELD(Obstacle, position, 28);
+CHECK_FIELD(Obstacle, animation, 52);
+CHECK_FIELD(Obstacle, target, 56);
+CHECK_FIELD(Obstacle, hold_time, 60);
+CHECK_FIELD(Obstacle, time_left, 64);
+CHECK_FIELD(Obstacle, type, 145);
+CHECK_FIELD(Obstacle, triggered, 152);
+CHECK_SIZE(Obstacle, 160);
+
+#define OBSTACLE_BUTTON   2
+#define OBSTACLE_BUTTON_2 6
+
+typedef struct ObstacleEntry {
+    const Obstacle *obstacle;
+    int unknown_4;
+} ObstacleEntry;
+
+typedef struct ObstacleGroup {
+    uint8_t unknown_0[4];
+    int count;
+    uint8_t unknown_8[4];
+    const ObstacleEntry *entries;
+    uint8_t unknown_16[4];
+} ObstacleGroup;
+CHECK_FIELD(ObstacleGroup, count, 4);
+CHECK_FIELD(ObstacleGroup, entries, 12);
+CHECK_SIZE(ObstacleGroup, 20);
+
+#define game_obstacle_group AT(int, 0x00802644)
+
+/* A sprite that flies over the screen, such as a stud on its way to a counter. */
+typedef struct Effect {
+    uint8_t unknown_0[136];
+    float end[3];
+    float start[3];
+    float current[3];
+    float scales[4]; /* the last one is the start size, a fraction of the screen's width */
+    float progress;
+    float duration;
+    uint8_t unknown_196[20];
+    uint32_t flags;
+    uint8_t unknown_220[28];
+    uint8_t active;
+    uint8_t unknown_249[27];
+} Effect;
+CHECK_FIELD(Effect, end, 136);
+CHECK_FIELD(Effect, start, 148);
+CHECK_FIELD(Effect, current, 160);
+CHECK_FIELD(Effect, scales, 172);
+CHECK_FIELD(Effect, progress, 188);
+CHECK_FIELD(Effect, flags, 216);
+CHECK_FIELD(Effect, active, 248);
+CHECK_SIZE(Effect, 276);
+
+#define MAX_EFFECTS 128
+#define EFFECT_STUD 0x12D
+#define EFFECT_ENDS_ON_HUD 8
+
+#define game_effects ARRAY_AT(Effect, 0x00947BC0)
+
+static inline int IsFlyingStud(const Effect *effect)
+{
+    return effect->active && (effect->flags & EFFECT_STUD) == EFFECT_STUD;
+}
+
+#define ADDR_DRAW_EFFECTS 0x00561400
+static inline void GameDrawEffects(void) { CDECL_FN(void, ADDR_DRAW_EFFECTS, void)(); }

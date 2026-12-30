@@ -39,7 +39,7 @@ Read from the running game with `tools/audit/class_map.py dump`.
 |---|---|---|---|---|---|
 | 0 | GizObstacle | - | `sub_558070` | `sub_558670` | floor buttons (types 1, 2, 5, 6), pulled switch / door objects (type 0, `sub_5593F0`), pushable-cart triggers; 160-byte records, list per group at `game+10952`, update `sub_558070`; buttons `sub_557B90` (section 15) |
 | 1 | GizBuildit | `sub_590610` | `sub_5912E0` | `sub_5907B0` | loose building-block pieces; update `sub_5912E0`; roll fixed (`0x591F2B`) |
-| 2 | GizForce | - | `sub_468B50` | `sub_467670` | "LegShake" objects; update `sub_468B50`, shake calls patched (`ShakeOffset`) |
+| 2 | GizForce | - | `sub_468B50` | `sub_467670` | "LegShake" objects; update `sub_468B50`, shake calls patched (`ShakeOnTicks`) |
 | 3 | blowup | `sub_568010` | `sub_5684F0` | `sub_56B160` |  |
 | 4 | GizmoPickup | - | `sub_5716C0` | `sub_56F590` |  |
 | 5 | Lever | - | `sub_490250` | `sub_4903F0` | **wall levers**: pole with red / green light you pull; 160-byte records at `game+20584` (count `+20588`); render prep `sub_4903F0`; wobble roll fixed (`0x49069A`); sound "SwLever" |
@@ -74,8 +74,8 @@ At 60 calls a second the chance per second is what the artists tuned; at 850 cal
 often and, because it lasts a fixed time, looks like permanent fast shaking. The effect itself is fine and time based
 (`timer -= dt`), only the *start roll* is per call.
 
-**Fix.** The roll's `call sub_54FA60` is redirected to `BuilditRoll` (`src/framerate.c`): it returns a real random number only
-on frames that carry a 60 Hz tick of real time (`g_steps > 0`, same accumulator as the foliage and script counters) and a
+**Fix.** The roll's `call sub_54FA60` is redirected to `RandomOnTick` (`src/framerate/counters.c`): it returns a real random number only
+on frames that carry a 60 Hz tick of real time (`g_ticks > 0`, same accumulator as the foliage and script counters) and a
 number that always fails otherwise. The chance per second is then the 60 fps one at every frame rate. Switch:
 `FixGameplayRates`.
 
@@ -95,7 +95,7 @@ level (`tools/audit/class_map.py scan` lists them; a *gate* is `cmp eax, N / jcc
 
 * GizTurret update `0x5ACB98`, blowup pre via `sub_55E660`, PushBlocks update via `sub_5A54B0`, `sub_556190` (spinner pose),
   the helper `sub_46D270` (4 rolls) and the 9 rolls of `sub_468B50` (GizForce shake): all use the number as a **value** (random
-  index, direction, shake amount). `sub_468B50`'s shake is applied through `ShakeOffset` (section above, 1.2.0).
+  index, direction, shake amount). `sub_468B50`'s shake is applied through `ShakeOnTicks` (section above, 1.2.0).
 * `sub_46C4F0` is a chance helper (`return random < chance`, chance from the stud / health counters). Its nine callers
   (`sub_412760`, `sub_42D2A0`, `sub_438230`, `sub_468B50`, `sub_46D780`, `sub_49C080`, `sub_5672D0`, `sub_5912E0` and one more)
   call it when an object breaks or is hit; the two class hooks among them (`0x46932C`, `0x59143A`) sit behind a one-shot flag

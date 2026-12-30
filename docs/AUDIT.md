@@ -72,7 +72,7 @@ also look at callers of any suspicious field (`+472`, `+3524`, `+3864` ...) for 
 
 ## 5. Findings and verdicts
 
-Fixed (all in `src/framerate.c`, described in `docs/REVERSING.md`):
+Fixed (all in `src/framerate/`, described in `docs/REVERSING.md`):
 * Collision tolerance fraction, seven absolute push-out constants plus `0.001` in `sub_68F940` (`0x68FE03`), velocity
   rebuild after the sweep, effect timeline, wind phase, and the grass, sway, wobble and chain systems (stepped 60 times
   per second of real time).
@@ -113,7 +113,7 @@ wall-push timer):
 * At 850 fps the jumps split in two: a short rise of about 0.50 (vy reaches 0 at 0.42 s, acceleration stays -5 to -7, vx
   drops back to 0) that fails, and a full rise of about 0.535 (0.51 s) that succeeds. Both start with the same vy 2.30
   and held jump input, so the difference is made by the contact in the last 0.1 s of the rise, not by the jump impulse.
-* The contact-velocity blend in `VelRebuild` (`FixContactVelocity`) explains the standing speed of 0.14 at 850 fps.
+* The contact-velocity blend in `RebuildVelocity` (`FixContactVelocity`) explains the standing speed of 0.14 at 850 fps.
   Switching it off gives a standing speed of 0 like 60 fps, but then all 15 jumps stop at apex 3.41 and none clears the
   log, so it stays on.
 * `LogicHz=120` behaves like an uncapped logic rate.
@@ -122,7 +122,7 @@ wall-push timer):
 
 The remaining difference is in the contact handling of the sweep at small steps (the 0.005 contact gap, float
 resolution at x = 37, the size of the response offsets). Next step if it is picked up again: log the sweep results of
-`SweepProbe` (`ProbeSweep=1`) for one short and one full rise and compare the contact normals and push-outs frame by
+`ProbeSweep` (`ProbeSweep=1`) for one short and one full rise and compare the contact normals and push-outs frame by
 frame.
 
 ## 7. Test setup (Steam Deck)
@@ -162,12 +162,12 @@ steps of 1e-4 (float resolution at x = 37, absolute push-out sizes) and needs th
 
 ## 9. Second fix pass from the audit (untested at the time of writing)
 
-Mechanical fixes with byte-checked patch sites, all behind ini `FixGameplayRates` (default 1), in `src/framerate.c`:
-* `k_trunc_sites`: 28 calls of `sub_6E6B90` whose argument is a product with the frame time (found by scanning for an
-  access to `0x925018` within 40 bytes before the call). They call `ScaledDither`: if the value would have been below 1
+Mechanical fixes with byte-checked patch sites, all behind ini `FixGameplayRates` (default 1), in `src/framerate/`:
+* `k_rate_calls` in `rounding.c`: 28 calls of `sub_6E6B90` whose argument is a product with the frame time (found by scanning for an
+  access to `0x925018` within 40 bytes before the call). They call `TruncateRate`: if the value would have been below 1
   at a 1/60 s step the original truncation is kept (so intended zeros stay zero), otherwise the fraction is kept on
   average.
-* `k_rate_sites`: constant operands redirected to `constant * min(1, dt*60)` (lightning kick `0x4EB408`, the +-16
+* Constant operands redirected to `constant * min(1, dt*60)` (lightning kick `0x4EB408`, the +-16
   rotation steps `0x620911` / `0x620D11` with their conversion calls, the 33.33 ms overlay timer `0x631774`) or
   `constant ^ scale` (rope damping `0x4D6DBA`).
 
@@ -175,8 +175,8 @@ Third pass, hand-written stubs for amounts computed at run time (same switch `Fi
 * Knockback `sub_58E4E0` (`0x58E7D0`) and object push `sub_42C740` (`0x42CC1E`): the amount loaded from the stack is
   multiplied by `min(1, dt*60)`, so the velocity added while two objects overlap is the same per second.
 * Call-counted byte counters: `sub_4802E0` `+4231` (`0x4803B5`, counts down from 50) subtracts the number of 60 Hz ticks
-  of the frame (`g_steps`, 0 on most frames at high fps) instead of 1; `sub_54EA40` `+1972` (`0x54F355`, `0x54F3DD`,
-  `0x54F40A`: -10, -20, +10 per call) uses `g_steps * delta`.
+  of the frame (`g_ticks`, 0 on most frames at high fps) instead of 1; `sub_54EA40` `+1972` (`0x54F355`, `0x54F3DD`,
+  `0x54F40A`: -10, -20, +10 per call) uses `g_ticks * delta`.
 
 * Particle emitter `sub_410A10`: lifetime counters `+268` (`0x410A7B`) and `+280` (`0x410A82`) drop only on frames with a
   60 Hz tick; the path step `flt_7F15DC` at `0x410ED5` is scaled by the step.
@@ -211,7 +211,7 @@ Found by reading `sub_68EE40` in full and re-reading the old `ProbeHero` traces 
   push-out `0.004 * ny` that the mod scaled down to 0.0003 (0.004 at 60 fps). The probe therefore reports a ledge about
   0.01 higher than at 60 fps and the hero must rise that much more to fall inside the 0.05 window. The measured apex
   shortfall (failures 3.446 vs the 3.4627 that triggers it) is the same size.
-* Fix: `StepUpProbe` wraps the call at `0x68FC07`, sets `work+160` to 0.005 and the push-out table to its 60 fps values
+* Fix: `ProbeStepUp` wraps the call at `0x68FC07`, sets `work+160` to 0.005 and the push-out table to its 60 fps values
   for the duration of the probe. Switch: `FixGameplayRates=0` turns it off.
 * To confirm on the Deck: same scenario as section 6 (10+ first jumps at 850 fps, `ProbeHero=1`); expect apex >= 3.50 and
   the hero standing on the log. If it still fails, set `ProbeSweep=1` and compare probe landing y with 60 fps.
@@ -219,12 +219,12 @@ Found by reading `sub_68EE40` in full and re-reading the old `ProbeHero` traces 
 
 ## 11. Result of section 10 and the follow-up (tested)
 
-* `StepUpProbe` (section 10) fixed most of it: 9 of 10 jumps climb at 850 fps instead of about 1 in 3.
+* `ProbeStepUp` (section 10) fixed most of it: 9 of 10 jumps climb at 850 fps instead of about 1 in 3.
 * Remaining difference found with `ProbeSweep=1` captures of one jump at 60 Hz and one uncapped (`S` lines: step, hit
   normal, resolved move). Positions and normals agree, but the velocity that enters the sweep (`v` of the S line) was 14 %
   lower uncapped: 0.172 vs 0.200 standing against the log. The walk speed eases to its target by 1/6 of the gap per
   1/60 s (a fraction that scales with dt); against a wall the speed that enters the sweep settles at
-  `f*v / (s + f*(1-s))` with blend `s` (`VelRebuild`), `f*v` when `s = 1` (60 fps). `VelRebuild` now uses
+  `f*v / (s + f*(1-s))` with blend `s` (`RebuildVelocity`), `f*v` when `s = 1` (60 fps). `RebuildVelocity` now uses
   `s * (1-c) / (1-c*s)` with `c = 0.19` (1/6 predicts the value, 0.19 fits the measured jumps).
 * Tuning with `c` live from the ini (10 jumps per value, ratio of the pre-contact `vx` to the 60 Hz reference per 0.05 s
   of the jump): `c = 0.167`: 0.95 early; `0.22`: 1.02-1.05 early, 11 of 12 climbs; `0.19`: 0.99-1.01 early, 10 of 10.
@@ -245,7 +245,7 @@ Found by reading `sub_68EE40` in full and re-reading the old `ProbeHero` traces 
   the window, which was judged not worth it.
 * Resolved (static, section 15.5): the build-start shake of `sub_5912E0` does not accumulate. It reads the rest-pose translation
   (`sub_5CF9C0`, struct `+48`) and writes the current one (`sub_5EA5D0`, struct `+112`).
-* Fixed since: the FPS limit below the refresh rate (`LimiterRefresh` and `PaceFrame` in `src/framerate.c`: the game's
+* Fixed since: the FPS limit below the refresh rate (`LimiterRefreshRate` and `PaceFrame` in `src/framerate/`: the game's
   limiter takes `max(refresh, limit)` and sleeps whole milliseconds, so 90 gave 97 fps; now exact for every value of the
   Tweaks list) and the audio left over after a cutscene skip (the skip now calls the game's stream stop `sub_693FD0` on
   the audio object `0x924DF8`, which the game otherwise only does on level changes).
@@ -257,8 +257,8 @@ Symptom: at an unlocked frame rate the saber trail was gone after the first swin
 calls it once per frame with a segment life of 0.25 s; `sub_5A3BD0(dt)` expires one tail segment per call. Counting the
 free list over the game's memory (`/proc/<pid>/mem`) while a swing was driven by poking the attack bit (`0x80`) into the
 controller: free segments fell to 0 within one swing and stayed at 0 with no active trail afterwards. With the fix they
-bottom out at 7-16 and return to 128. Fix: `StreakAdd` wraps the three calls and only marks the trail in use (`+16`,
-`+24`) on frames without a 60 Hz tick (`g_steps`). Not explained: how the segments become unreachable once the pool is
+bottom out at 7-16 and return to 128. Fix: `AddSegmentOnTick` wraps the three calls and only marks the trail in use (`+16`,
+`+24`) on frames without a 60 Hz tick (`g_ticks`). Not explained: how the segments become unreachable once the pool is
 empty (free list empty, no active trail); at true 60 Hz logic the pool also reached 0 once with six trails and recovered.
 
 ## 14. Saber sparks (fixed in 1.1.4)
@@ -267,7 +267,7 @@ Symptom: at an unlocked frame rate the sparks of clashing sabers were much rarer
 count of events for a rate per second, 0 or 1 at 10 and 100 per second; `0x4A0455` in `sub_49FA50`, `0x4B231D` and `0x4B24E0`
 in `sub_4B1AB0`) and pass the count to `sub_684C90` -> `sub_656DC0` -> `sub_6561D0`, which emits particles over a window of
 `flt_8108E4` (the frame time) seconds. The rate already scales with dt and so does the window, so the sparks per second fall
-with dt squared. The three calls go through `SparkRate`, which rolls with at least 1/60 s. Not checked in game (needs a saber
+with dt squared. The three calls go through `RollPerSecond`, which rolls with at least 1/60 s. Not checked in game (needs a saber
 fight); the other `sub_62C350` callers (about 25) have the same shape and were left alone.
 
 ## 15. Findings after 1.1.7 (version 1.2.0)
@@ -290,7 +290,7 @@ release, else timer -= dt" once per call, and the release only sets the animatio
 (`sub_5F4B90`, call 37 of `sub_491D50`) runs before the obstacle class (call 67) in a frame, so the button leaves state 2 two calls
 after the timer reached zero: 33 ms at 60 fps, 4 ms at 600 fps (measured), 18 ms with the class on 60 Hz ticks. All five are down
 together only if that lag exceeds about 11 ms: +22 ms margin at 60 fps, -8 ms at 600 fps. That is the forum report ("activation
-time is reduced the higher the frame rate is"). Fix: `ReleaseSlackStub` makes a mode 2 button wait until its timer is
+time is reduced the higher the frame rate is"). Fix: `CompareReleaseTime` makes a mode 2 button wait until its timer is
 `-(2/60)(1 - min(1, 60 dt))`, so the lag is 2/60 s at every rate and nothing changes at 60 fps and below (mode 4 keeps 0, its timer
 does not count below 0). Verified on the Deck ("it works").
 
@@ -313,8 +313,8 @@ check that the statement is reached more than once per grab / contact (a state c
 
 `GizBuildit` (`sub_5912E0`): each loose piece that is not twitching rolls `p > random()` on every call (p = 0.1 minus 0.002 per
 unplaced piece, at least 0.01, times 0.1 unless flag `+122 & 4`) and then twitches for 0.2 s (a timer that does count by `dt`). The
-random number of that roll (call at `0x591F2B`) comes from `BuilditRoll`: the real one on frames with a 60 Hz tick (`g_steps`), a
-number that always fails otherwise. `ShakeOffset` does the same for the three per-call sites of `sub_5A1480` in `sub_468B50` (a
+random number of that roll (call at `0x591F2B`) comes from `RandomOnTick`: the real one on frames with a 60 Hz tick (`g_ticks`), a
+number that always fails otherwise. `ShakeOnTicks` does the same for the three per-call sites of `sub_5A1480` in `sub_468B50` (a
 random +-0.025 jitter of animated objects), so the jitter changes 60 times a second; the other callers of `sub_5A1480` place objects
 once and are not touched.
 
@@ -360,7 +360,7 @@ Attracto `sub_402CE0`; class numbers differ per list, match them by update addre
 * The wall lever (and hat machine) wobble at high frame rates is a per-frame roll in a **render-prep class hook**, a place
   the audit of the game update never looked at: `sub_4903F0` / `sub_472FE0` roll `random < 2048` on every call to start a
   0.15 s handle wobble. `LogicHz` cannot reach render-prep hooks. Same shape as the building-block twitch. The crank class
-  ("Spinner") spawned its sparks the same way. All four rolls are gated to 60 Hz (`BuilditRoll`), and so are four more found by scanning every call of the random function in the exe (crank puffs while a crank is held, Force Lightning shake and rumble, an ambient sound). `class_map.py rolls` lists them all; no small-chance per-call roll is left.
+  ("Spinner") spawned its sparks the same way. All four rolls are gated to 60 Hz (`RandomOnTick`), and so are four more found by scanning every call of the random function in the exe (crank puffs while a crank is held, Force Lightning shake and rumble, an ambient sound). `class_map.py rolls` lists them all; no small-chance per-call roll is left.
 * New rule for the audit: besides the game update `sub_491D50`, read the **class hooks** (`+52`, `+56`, `+60`) and
   everything `sub_4927F0` calls. `docs/CLASSES.md` has the class map, the method and the list of hooks still to read.
 * A shader clock in 1/60 s steps (`flt_2857274`) was tried and removed: no visible effect, and it would step shader

@@ -1,74 +1,80 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-#include <string.h>
-#include "../src/compiler.c"
+/* Includes the implementation: tests its static functions. Arguments: a shader file, and how many shaders the pack in
+ * build/test-cache holds. */
+#undef NDEBUG
+#include <assert.h>
 
-void Log(const char *msg) { puts(msg); }
-int Matches(uintptr_t addr, const void *bytes, size_t len)
-{ (void)addr; (void)bytes; (void)len; return 0; }
-int PatchCall(uintptr_t addr, const void *target) { (void)addr; (void)target; return 0; }
+#include "shaders/cache.c"
 
-typedef struct {
-    ID3DXBuffer iface;
-    void *data;
-    UINT size;
-} FakeBuffer;
+#define SOURCE "float4 main() : COLOR { return 1; }"
 
-static void * WINAPI BufferPointer(ID3DXBuffer *self) { return ((FakeBuffer *)self)->data; }
-static DWORD WINAPI BufferSize(ID3DXBuffer *self) { return ((FakeBuffer *)self)->size; }
+static ShaderKey TestKey(void)
+{
+    return MakeShaderKey(SOURCE, sizeof SOURCE - 1, "main", "vs_3_0", 0);
+}
+
+static void TestSave(void)
+{
+    static const uint8_t bytecode[] = { 1, 2, 3, 4, 5 };
+    ShaderKey key = TestKey();
+    ShaderFile file;
+    char path[MAX_PATH];
+
+    SaveShader(&key, bytecode, sizeof bytecode);
+    assert(ShaderPath(path, key.hash));
+    assert(ReadShaderFile(path, key.hash, &file));
+    assert(IsSameKey(&file.key, &key));
+    assert(!memcmp(file.bytecode, bytecode, sizeof bytecode));
+    free(file.data);
+    assert(g_count == 1);
+    assert(Find(key.hash, key.source_size));
+}
+
+static void TestPack(const char *shader_path, size_t packed)
+{
+    uint64_t hash = strtoull(strrchr(shader_path, '/') + 1, NULL, 16);
+    const Shader *shader;
+    ShaderFile file;
+
+    assert(ReadShaderFile(shader_path, hash, &file));
+    assert(LoadShaderPack() == packed);
+    assert(LoadShaderPack() == 0); /* shaders already in memory are not added twice */
+    assert(LoadShaderFiles() == 0);
+    assert(g_count == packed + 1);
+    shader = Find(hash, file.key.source_size);
+    assert(shader && shader->bytecode_size == file.header.bytecode_size);
+    assert(!memcmp(shader->bytecode, file.bytecode, shader->bytecode_size));
+    free(file.data);
+}
+
+static void TestDamagedFile(void)
+{
+    ShaderKey key = TestKey();
+    ShaderFile shader;
+    char path[MAX_PATH];
+    FILE *file;
+    int last;
+
+    assert(ShaderPath(path, key.hash));
+    assert(LoadShaderFile(&key));
+    file = fopen(path, "r+b");
+    assert(file);
+    fseek(file, -1, SEEK_END);
+    last = fgetc(file);
+    fseek(file, -1, SEEK_END);
+    fputc(last ^ 0x80, file);
+    fclose(file);
+    assert(!ReadShaderFile(path, key.hash, &shader));
+    assert(!LoadShaderFile(&key));
+}
 
 int main(int argc, char **argv)
 {
-    static const char source[] = "float4 main() : COLOR { return 1; }";
-    static uint8_t bytecode[] = { 1, 2, 3, 4, 5 };
-    ID3DXBufferVtbl vtable;
-    FakeBuffer fake;
-    CacheEntry entry;
-    const Shader *packed;
-    uint64_t hash;
-    char path[MAX_PATH];
-    FILE *f;
-    int byte;
-
-    strcpy(g_cache_dir, "build\\test-cache");
-    CreateDirectoryA(g_cache_dir, NULL);
-    memset(&vtable, 0, sizeof vtable);
-    vtable.GetBufferPointer = BufferPointer;
-    vtable.GetBufferSize = BufferSize;
-    memset(&fake, 0, sizeof fake);
-    fake.iface.lpVtbl = &vtable;
-    fake.data = bytecode;
-    fake.size = sizeof bytecode;
-    hash = CacheHash(source, sizeof source - 1, "main", "vs_3_0", 0);
-    SaveCache(hash, source, sizeof source - 1, "main", "vs_3_0", 0, &fake.iface);
-    CachePath(path, sizeof path, hash, 0);
-    if (!ReadEntry(path, hash, &entry))
-        return 1;
-    free(entry.data);
-    if (g_entry_count != 1 || !FindEntry(hash, sizeof source - 1))
-        return 4;
-    /* argv: a cached shader and the number of shaders in the pack in test-cache */
-    if (argc != 3 || !ReadEntry(argv[1], strtoull(strrchr(argv[1], '/') + 1, NULL, 16), &entry))
-        return 5;
-    CompilerPreload();
-    CompilerPreload();   /* entries already in memory are not added twice */
-    packed = FindEntry(entry.hash, entry.h.source_len);
-    if (g_entry_count != (size_t)atoi(argv[2]) + 1 || !packed || packed->bytecode_len != entry.h.bytecode_len ||
-        memcmp(packed->bytecode, EntryBytecode(&entry), entry.h.bytecode_len))
-        return 6;
-    free(entry.data);
-
-    f = fopen(path, "r+b");
-    if (!f)
-        return 2;
-    fseek(f, -1, SEEK_END);
-    byte = fgetc(f);
-    fseek(f, -1, SEEK_END);
-    fputc(byte ^ 0x80, f);
-    fclose(f);
-    if (ReadEntry(path, hash, &entry)) {
-        free(entry.data);
-        return 3;
-    }
+    assert(argc == 3);
+    strcpy(g_folder, "build\\test-cache");
+    TestSave();
+    TestPack(argv[1], strtoul(argv[2], NULL, 10));
+    TestDamagedFile();
     puts("shader cache tests passed");
     return 0;
 }

@@ -8,12 +8,9 @@
 #include <cstdint>
 #include <cstdio>
 
-#include "freeze.h"
-
-extern "C" void Log(const char *msg) { std::puts(msg); }
-extern "C" {
-int g_fix_device_freezes = 1;
-}
+#include "freeze/freeze.h"
+#include "settings.h"
+#include "support/log.h"
 
 static bool g_padConnected;
 static int g_addedPads;
@@ -57,6 +54,8 @@ int main()
     bool addedPadInWmi = false;
     int count = 0, cachedCount = 0;
 
+    OpenLog("build\\test_freeze.log");
+    g_settings.fix_device_freezes = 1;
     if (FAILED(CoInitialize(nullptr)) || !replaceGetState() || !FreezeInstall())
         return 1;
     hr = DirectInput8Create(GetModuleHandle(nullptr), DIRECTINPUT_VERSION, IID_IDirectInput8A,

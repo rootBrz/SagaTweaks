@@ -6,17 +6,40 @@ Needs `i686-w64-mingw32-gcc` and `i686-w64-mingw32-g++`.
 
 ```
 make         # build/SagaTweaks.asi
-make test    # Wine: loose-file priority and fallback checks
+make test    # Wine: loose files, input, shader cache, patching, device caches (use -j)
 make harvest # build/SagaHarvest.asi: explicit offline cache generator
 make dist    # build/SagaTweaks.7z
 ```
 
 ## Source layout
 
-`src/main.c` (entry, per-frame dispatch) and one module per feature: `startup`, `cutscene`,
-`framerate`, `window`, `render`, `prompts`, `input`, `menus`, `config`, `mods` (loose-file overrides), plus `util` (patch primitives) and
-`texdump` (debug), `freeze` (WMI / DirectInput caches) and `laa` (first-run decrypted LAA image). Game addresses and signatures live in `src/game.h`. Each feature module exposes
-`<Name>Ready()` (are the expected game bytes present?), `<Name>Install()` and `<Name>Frame()`.
+`src/main.c` lists the features. Each one has `<Name>Ready()` (are the game's own bytes at the patch sites?) and
+`<Name>Install()`; some also have a `<Name>Frame()`. Settings are read in `src/settings.c`.
+
+| Directory | Topic |
+|---|---|
+| `support/` | log, patching, timers, asm stub helpers |
+| `game/` | the game's functions, variables and structs, with offsets checked at build time |
+| `framerate/` | FPS limit and frame-rate independence |
+| `display/` | window mode, render scale, aspect ratio, HUD |
+| `input/`, `prompts/`, `menus/` | device switching and joining, button glyphs, menu pages |
+| `areas/` | area pool, preloading, grass and emitter tables |
+| `features/` | logo and cutscene skip, saved extras, small game bugs |
+| `shaders/`, `mods/`, `freeze/` | shader cache, loose files, WMI and DirectInput caches |
+| `probes/` | debug logging and the profiler |
+
+Every directory has one header with its name, such as `framerate/framerate.h`.
+
+Logic calls named functions; addresses and casts stay in `game/` or at the top of the file that patches them.
+Why a patch exists is in [PATCHES.md](PATCHES.md).
+
+## Log and hook detection
+
+`Log("text %d\n", value)` works like `printf`: the line break is part of the format, and every line is flushed.
+
+Patches go through a `PatchGroup` (`src/support/patch.h`), which remembers what was written where. If a site does not hold the
+game's bytes at start, the log names the site and, if it jumps into another DLL, that DLL; then nothing is patched. When the first
+level runs, `CheckPatches()` compares every site again and names the ones that something else has replaced. It only logs.
 
 ## Releasing
 

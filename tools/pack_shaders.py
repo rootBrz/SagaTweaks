@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pack ShaderCache/*.bin into one file: pack_shaders.py <cache dir> <out file>. Format: PackRecord in src/compiler.c."""
+"""Pack ShaderCache/*.bin into one file: pack_shaders.py <cache dir> <out file>. Format: PackRecord in src/shaders/cache_files.c."""
 import pathlib
 import struct
 import sys
