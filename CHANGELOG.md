@@ -2,7 +2,7 @@
 
 Each release needs a `## <version>` section here matching `VERSION`. The release workflow publishes that section as the GitHub release notes and fails if it is missing.
 
-## Unreleased
+## 2.8
 
 - Fixed: the game could miss a controller completely when Steam Input was on.
 
