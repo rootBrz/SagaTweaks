@@ -2,6 +2,12 @@
 
 Each release needs a `## <version>` section here matching `VERSION`. The release workflow publishes that section as the GitHub release notes and fails if it is missing.
 
+## 2.9
+
+- New: Remember Extras in Tweaks. Extras you turned on stay on the next time you play. Off by default.
+- Fixed: neighboring areas load in advance again, which shortens the freezes at area changes. This had not worked since 2.2.1.
+- Fixed: moving on quickly after entering an area could crash the game while the next one loaded in advance.
+
 ## 2.8
 
 - Fixed: the game could miss a controller completely when Steam Input was on.
