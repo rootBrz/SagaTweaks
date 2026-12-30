@@ -2,6 +2,10 @@
 
 Each release needs a `## <version>` section here matching `VERSION`. The release workflow publishes that section as the GitHub release notes and fails if it is missing.
 
+## Unreleased
+
+- Fixed: the game could miss a controller completely when Steam Input was on.
+
 ## 2.7
 
 - Fixed: on slow disks or with an active virus scanner, controller switching, Skip Title Screen and other features could stay off for minutes after launch, until the whole shader cache was read.

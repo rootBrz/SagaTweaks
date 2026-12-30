@@ -38,6 +38,10 @@ namespace {
 using DeviceIds = std::vector<std::wstring>;
 using CoCreateInstanceFn = HRESULT(WINAPI *)(REFCLSID, LPUNKNOWN, DWORD, REFIID, LPVOID *);
 
+/* Stands for a pad that DirectInput does not list, see addXInputPads. */
+constexpr DWORD xbox360Product = 0x028E045E;
+constexpr wchar_t xbox360Id[] = L"HID\\VID_045E&PID_028E&IG_00";
+
 void logLine(const char *format, ...)
 {
     char message[512], line[544];
@@ -419,7 +423,9 @@ private:
         if (!g_firstAnswerLogged.exchange(true))
             logLine("WMI shortcut: first answer (%s), %zu XInput device(s), game waited %llu ms",
                     askedWith, ids->size(), GetTickCount64() - start);
-        return new FakeDeviceEnum(std::move(ids), 0);
+        auto answer = std::make_shared<DeviceIds>(*ids);
+        answer->push_back(xbox360Id);   /* for pads added by addXInputPads */
+        return new FakeDeviceEnum(std::move(answer), 0);
     }
 };
 
@@ -466,6 +472,70 @@ bool installWmiShortcut(bool useRealWmi)
 bool refreshXInputDeviceList() { return g_wmiCache.refresh(); }
 
 std::atomic<bool> g_rescanNeeded{false};
+
+/*
+ * The game finds XInput pads only through DirectInput: a listed device whose product id is in the WMI list as "IG_" takes the next
+ * XInput slot. With Steam Input on Windows the pad can be in XInput and WMI while DirectInput lists none, so the game had no pad.
+ * Pads that only XInput reports are added to the list as Xbox 360 pads.
+ */
+constexpr DWORD padPollMs = 2000;
+
+std::atomic<DWORD> g_xinputPads{0};   /* slots the game has been given */
+
+/* Number of XInput slots up to the last connected one: the game hands them out in order. */
+DWORD xinputPads()
+{
+    using GetStateFn = DWORD(WINAPI *)(DWORD, void *);
+    static const GetStateFn getState = [] {
+        HMODULE module = LoadLibraryW(L"xinput1_3.dll");
+        return module ? reinterpret_cast<GetStateFn>(reinterpret_cast<void *>(GetProcAddress(module, "XInputGetState")))
+                      : nullptr;
+    }();
+    BYTE state[16];
+
+    for (DWORD pads = 4; getState && pads; --pads)
+        if (getState(pads - 1, state) == ERROR_SUCCESS)
+            return pads;
+    return 0;
+}
+
+bool isXInputProduct(DWORD product)
+{
+    const auto ids = g_wmiCache.latest();
+    wchar_t vendor[16], model[16];
+
+    swprintf(vendor, 16, L"VID_%04X", static_cast<unsigned>(LOWORD(product)));
+    swprintf(model, 16, L"PID_%04X", static_cast<unsigned>(HIWORD(product)));
+    return product == xbox360Product || (ids && std::any_of(ids->begin(), ids->end(), [&](const std::wstring &id) {
+        return id.find(vendor) != std::wstring::npos && id.find(model) != std::wstring::npos;
+    }));
+}
+
+template <class T>
+void addXInputPads(const std::vector<typename T::DeviceInstance> &listed, typename T::EnumCallback callback, LPVOID ref)
+{
+    const DWORD pads = xinputPads();
+    DWORD known = static_cast<DWORD>(std::count_if(listed.begin(), listed.end(), [](const auto &device) {
+        return isXInputProduct(device.guidProduct.Data1);
+    }));
+
+    g_xinputPads = (std::max)(pads, known);
+    logLine("XInput: %lu controller(s), %lu of them listed by DirectInput", pads, known);
+    for (; known < pads; ++known) {
+        typename T::DeviceInstance device{};
+        const char *name = "Controller (XBOX 360 For Windows)";
+
+        device.dwSize = sizeof device;
+        device.guidInstance.Data1 = known + 1;
+        device.guidProduct.Data1 = xbox360Product;
+        device.dwDevType = DI8DEVTYPE_GAMEPAD;
+        std::copy(name, name + strlen(name), device.tszInstanceName);
+        std::copy(name, name + strlen(name), device.tszProductName);
+        logLine("  controller %lu is only in XInput, added", known);
+        if (callback(&device, ref) == DIENUM_STOP)
+            return;
+    }
+}
 
 template <class T>
 class EnumCache {
@@ -534,10 +604,22 @@ private:
         }
         return true;
     }
+    /* True for a device notification, false when only the time has passed. */
+    bool waitForChange()
+    {
+        for (DWORD waited = 0; waited < m_waitMs; waited += padPollMs) {
+            if (WaitForSingleObject(m_wakeUp, padPollMs) == WAIT_OBJECT_0)
+                return true;
+            /* A virtual pad can appear without a notification. Not polled once there is one: empty slots are slow to ask. */
+            if (!g_xinputPads && (g_xinputPads = xinputPads()))
+                g_rescanNeeded = true;
+        }
+        return false;
+    }
     void refreshLoop()
     {
         for (;;) {
-            bool deviceChanged = WaitForSingleObject(m_wakeUp, m_waitMs) == WAIT_OBJECT_0;
+            bool deviceChanged = waitForChange();
             std::vector<uint64_t> keys;
             std::vector<std::pair<uint64_t, Devices>> fresh;
 
@@ -556,6 +638,7 @@ private:
             bool changed = refreshXInputDeviceList();
             for (auto &list : fresh)
                 changed |= store(typeOf(list.first), flagsOf(list.first), std::move(list.second));
+            changed |= xinputPads() > g_xinputPads;
             if (changed)
                 g_rescanNeeded = true;
             if (deviceChanged)
@@ -624,9 +707,12 @@ public:
             return DIERR_INVALIDPARAM;
         start = GetTickCount64();
         if (m_cache && m_cache->lookup(type, flags, cached)) {
+            bool stopped = false;
             for (const auto &device : cached)
-                if (callback(&device, ref) == DIENUM_STOP)
+                if ((stopped = callback(&device, ref) == DIENUM_STOP))
                     break;
+            if (type == DI8DEVCLASS_GAMECTRL && !stopped)
+                addXInputPads<T>(cached, callback, ref);
             logLine("EnumDevices(type 0x%02X, cached): %zu device(s), %llu ms", type, cached.size(),
                     GetTickCount64() - start);
             return DI_OK;
@@ -636,6 +722,8 @@ public:
         counter.gameRef = ref;
         HRESULT hr = m_real->EnumDevices(type, &EnumCounter::onDevice, &counter, flags);
         logLine("EnumDevices(type 0x%02X): %d device(s), %llu ms", type, counter.devices, GetTickCount64() - start);
+        if (type == DI8DEVCLASS_GAMECTRL && SUCCEEDED(hr) && !counter.stopped)
+            addXInputPads<T>(counter.seen, callback, ref);
         if (m_cache && SUCCEEDED(hr) && !counter.stopped) {
             m_cache->store(type, flags, std::move(counter.seen));
             m_cache->recheck();

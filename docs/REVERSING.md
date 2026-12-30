@@ -360,6 +360,11 @@ One controller seen twice (the pad itself as DirectInput, device 4+, and the vir
 copy can report a press first. `BetterCopy` moves player 1 from a pad with a guessed or missing layout to one with a known layout while both
 are pressed, and `JoinReady` holds back a Start for 100 ms and drops it if player 1's pad reports Start too. Tested with uinput pads on Proton.
 
+XInput pads and DirectInput: `sub_6D9DF0` fills the XInput slots only from its `EnumDevices` callback, for each listed device whose product id is
+in the WMI list with `IG_`. A user log (Windows, Steam Input) had the virtual pad `28DE:11FF` in WMI and no controller in DirectInput, so the
+game had no pad. `addXInputPads` (freeze.cpp) adds the pads XInput reports beyond the listed ones, as `045E:028E`. Reproduced on Proton by
+hiding all controllers from DirectInput.
+
 Player 2 and the main menu: the menu update `sub_494E20` marks slot 1 as assigned when its pad presses Start, and the join code `sub_427EC0`
 leaves the devices of both slots out of its scan, so that pad could not join in the level (original game bug). `ReleaseMenuPlayer2` releases
 the slot once, when the player objects of the first level after the main menu exist; later level changes keep an active player 2.
