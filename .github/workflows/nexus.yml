@@ -1,0 +1,46 @@
+name: nexus
+
+# Uploads an existing GitHub release to Nexus Mods, for releases made without release.yml.
+# Running it twice for one version uploads that version twice.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Released version to upload, for example 2.9
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  nexus:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download release
+        id: rel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          [[ $VERSION =~ ^[0-9]+(\.[0-9]+)+$ ]] || { echo "Invalid version: '$VERSION'"; exit 1; }
+          gh release download "v$VERSION" --pattern SagaTweaks.7z
+          notes=$(gh release view "v$VERSION" --json body --jq .body)
+          {
+            echo "changelog<<EOF_NOTES"
+            sed 's/^- //' <<< "$notes"   # Nexus shows its own bullets
+            echo "EOF_NOTES"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: Nexus-Mods/upload-action@v1.0.0-beta.11
+        with:
+          api_key: ${{ secrets.NEXUSMODS_API_KEY }}
+          mod_id: ${{ vars.NEXUSMODS_MOD_ID }}
+          file_id: ${{ vars.NEXUSMODS_FILE_ID }}
+          filename: SagaTweaks.7z
+          display_name: SagaTweaks
+          version: ${{ inputs.version }}
+          changelog: ${{ steps.rel.outputs.changelog }}
+          category: main
+          archive_existing_version: true
+          update_mod_version: true
