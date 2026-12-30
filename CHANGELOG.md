@@ -2,6 +2,10 @@
 
 Each release needs a `## <version>` section here matching `VERSION`. The release workflow publishes that section as the GitHub release notes and fails if it is missing.
 
+## 2.10
+
+- New: Ambient Occlusion in Effects Settings. Soft shadows where bricks and characters meet. Off by default, no restart needed.
+
 ## 2.9
 
 - New: Remember Extras in Tweaks. Extras you turned on stay on the next time you play. Off by default.
