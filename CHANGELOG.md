@@ -2,7 +2,7 @@
 
 Each release needs a `## <version>` section here matching `VERSION`. The release workflow publishes that section as the GitHub release notes and fails if it is missing.
 
-## Unreleased
+## 3.0
 
 - Restored: Yoda's hover seat from the first LEGO Star Wars. Click the right stick (Y on the keyboard) to get in or out, or jump to get out. When updating, copy the new `Saucer` folder too.
 - Restored: sounds echo in the cave on Dagobah and in parts of Hoth Battle and the asteroid chase, as in LEGO Star Wars II on PlayStation 2. `Echo=0` turns it off.
