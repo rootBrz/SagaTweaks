@@ -8,11 +8,12 @@ Each release needs a `## <version>` section here matching `VERSION`. The release
 - Restored: sounds echo in the cave on Dagobah and in parts of Hoth Battle and the asteroid chase, as in LEGO Star Wars II on PlayStation 2. `Echo=0` turns it off.
 - Restored: the cave on Dagobah is darker, closer to LEGO Star Wars II. `DarkCave=0` turns it off.
 - Restored: Darth Vader breathes when he stands still, as in LEGO Star Wars II. `VaderBreathing=0` turns it off.
-- Restored: missing sounds of General Grievous (backflip, slam and spinning block), Indiana Jones (voice), the AT-AT (power-up) and battle droids (blaster).
+- Restored: missing sounds of General Grievous (backflip, slam and spinning block), the AT-AT (power-up) and battle droids (blaster).
 - Changed: Jar Jar, General Grievous and other high jumpers jump as high in Episodes IV to VI as in I to III. This can skip parts of levels. `FullHighJump=0` brings the old limit back.
 - Changed: `SagaTweaks.ini` now lists every option with its default and a short explanation. Your own values stay.
 - Changed: the fix for freezes caused by controller checks was rewritten.
 - Changed: the download contains only the files needed to install.
+- Fixed: Indiana Jones had no voice.
 - Fixed: a turned-off feature could keep the mod from loading beside another mod.
 
 ## 2.10
