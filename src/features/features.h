@@ -19,6 +19,7 @@ void HoverAttackFrame(void);
 extern const Feature k_jawa_sound_feature;
 
 extern const Feature k_character_sounds_feature;
+extern const Feature k_indiana_voice_feature;
 
 extern const Feature k_high_jump_feature;
 

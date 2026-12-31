@@ -52,9 +52,10 @@ const Feature k_jawa_sound_feature = {
     PATCHES(k_jawa_sound_patches),
 };
 
-/* ===== Vader's breathing, Grievous's sounds ===== */
+/* ===== Vader's breathing, Grievous's sounds, the AT-AT standing up ===== */
 
-/* The game loads all of these with the two, but plays nothing for Vader and the Jedi's sounds for Grievous. */
+/* The game loads all of these with the three, but plays nothing for Vader and the AT-AT and the Jedi's sounds for
+ * Grievous. */
 #define SPIN_BLOCK "GrievSpinBlock"
 
 static int IsSpinBlocking(const Character *character)
@@ -133,6 +134,30 @@ static void __cdecl PlayLanding(Character *character, int move)
     PlayMove(character, move, move == LAND_SLAM ? "GrievX2Slam" : NULL, g_land_sound);
 }
 
+/* push esi; mov esi, [esp+8] */
+#define ADDR_ACTIVATE 0x004327A0
+#define ACTIVATE_HEAD 5
+
+typedef void(__cdecl *ActivateFn)(Character *);
+
+static ActivateFn g_activate;
+
+/* Starts the animation "activate", which an AT-ST has too. The ranges are those of LEGO Star Wars II. */
+static void __cdecl Activate(Character *character)
+{
+    int sound;
+
+    g_activate(character);
+    if (character->id != game_atat_id)
+        return;
+    sound = GameFindSample("AT_AT_Activate");
+    if (sound == NO_SOUND)
+        return;
+    game_samples[sound].near_range = 10.0f;
+    game_samples[sound].far_range = 40.0f;
+    GamePlaySampleAt(sound, character->sound_position);
+}
+
 /* movzx ecx, word [eax+28h]; cmp cx, -1: the sound of an animation effect (eax) of a character (esi) */
 #define ADDR_EFFECT_SOUND 0x0062D290
 #define EFFECT_SOUND_SIZE 8
@@ -170,11 +195,47 @@ static const PatchEntry k_character_sounds_patches[] = {
     { SITE(ADDR_JUMP_SOUND), HOLDS(0x8B, 0x4C, 0x24, 0x04, 0x8B, 0x41, 0x54),
       DETOUR(PlayJump, JUMP_SOUND_HEAD, &g_jump_sound) },
     { SITE(ADDR_LAND_SOUND), HOLDS(0x56, 0x8B, 0x74, 0x24, 0x0C), DETOUR(PlayLanding, LAND_SOUND_HEAD, &g_land_sound) },
+    { SITE(ADDR_ACTIVATE), HOLDS(0x56, 0x8B, 0x74, 0x24, 0x08), DETOUR(Activate, ACTIVATE_HEAD, &g_activate) },
 };
 
 const Feature k_character_sounds_feature = {
-    .name = "Vader and Grievous sounds",
+    .name = "Vader, Grievous and AT-AT sounds",
     PATCHES(k_character_sounds_patches),
+};
+
+/* ===== Indiana Jones's voice ===== */
+
+#define ADDR_READ_LINE 0x004FC5B0
+
+typedef struct TextFile {
+    uint8_t unknown_0[0x50C];
+    char *line;
+} TextFile;
+CHECK_FIELD(TextFile, line, 0x50C);
+
+/* Both in the function that reads Audio.cfg. */
+static const uintptr_t k_sound_list_reads[] = { 0x006520D0, 0x006520FE };
+
+/* Audio.cfg says IJ__Grunt, IJ__Hurt and IJ__Death, his character file and the wav files IJ_Grunt and so on. */
+static int __cdecl ReadSoundListLine(TextFile *file)
+{
+    int result = CDECL_FN(int, ADDR_READ_LINE, TextFile *)(file);
+    char *name = file->line;
+
+    while ((name = strstr(name, "IJ__")) != NULL) {
+        name += strlen("IJ_");
+        memmove(name, name + 1, strlen(name));
+    }
+    return result;
+}
+
+static const PatchEntry k_indiana_voice_patches[] = {
+    { SITES(k_sound_list_reads), CALLS(ADDR_READ_LINE), CALL_TO(ReadSoundListLine) },
+};
+
+const Feature k_indiana_voice_feature = {
+    .name = "Indiana Jones's voice",
+    PATCHES(k_indiana_voice_patches),
 };
 
 /* ===== High jump ===== */

@@ -135,6 +135,7 @@ CHECK_SIZE(Character, 4312);
 #define game_characters      AT(Character *, 0x0093D504)
 #define game_darth_vader_id  AT(const int16_t, 0x007F199C)
 #define game_grievous_id     AT(const int16_t, 0x007F1968)
+#define game_atat_id         AT(const int16_t, 0x007F1914)
 #define game_state_cranking  AT(int, 0x00802850) /* the id of that state, -1 = none */
 
 static inline int IsPlayed(const Character *character) { return character && (character->flags & CHARACTER_PLAYED); }
