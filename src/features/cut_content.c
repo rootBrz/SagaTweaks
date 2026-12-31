@@ -366,7 +366,7 @@ static void __cdecl AnimateJedi(Character *character)
 /* ===== Hopping ===== */
 
 /* In the first game Yoda does not walk with his lightsaber out: whenever he touches the ground he jumps on, with one
- * of three spins. The Complete Saga still has them, as run, run2 and run3. Here it is a switch, lightsaber or not. */
+ * of three spins. The Complete Saga still has them, as run, run2 and run3. Here a switch turns it on. */
 static const int16_t k_spins[] = { 3, 23, 29 };
 
 /* The first game's speed; the game has 1.2 in its code. No macro: x87 code would compare it unrounded. */
@@ -379,7 +379,10 @@ static void GameStartAnimation(Character *character, int animation)
     CDECL_FN(void *, 0x0062E650, void *, int)((uint8_t *)character + 8, animation);
 }
 
-static int Hops(void) { return g_hops && !InDagobahStory(); }
+static int Hops(const Character *yoda)
+{
+    return g_hops && !InDagobahStory() && (yoda->saber_flags & SABER_OUT) && yoda->saber_move != SABER_PUTTING_AWAY;
+}
 
 static int Spins(const Character *yoda)
 {
@@ -403,13 +406,14 @@ static void SwitchHops(const Character *yoda)
     was_held[player] = held;
 }
 
-static void SetHopSpeed(CharacterData *data)
+static void SetHopSpeed(const Character *yoda)
 {
+    CharacterData *data = yoda->type->data;
     static float stock;
 
     if (data->jump_move_scale != k_hop_scale)
         stock = data->jump_move_scale;
-    data->jump_move_scale = Hops() ? k_hop_scale : stock;
+    data->jump_move_scale = Hops(yoda) ? k_hop_scale : stock;
 }
 
 static void __cdecl JumpJedi(Character *character, int pressed, int held, int flags, int attack, int a, int b)
@@ -418,14 +422,14 @@ static void __cdecl JumpJedi(Character *character, int pressed, int held, int fl
 
     if (IsYoda(character) && IsPlayed(character) && character->input) {
         SwitchHops(character);
-        SetHopSpeed(character->type->data);
+        SetHopSpeed(character);
         /* A strike ends the spin. The game starts it later in this tick, but only for those on the ground. */
         if (attack && Spins(character) && (character->saber_flags & SABER_OUT)) {
             character->state = STATE_NONE;
             character->on_ground = 1;
         }
-        hops = Hops() && !pressed && !attack && character->state == STATE_NONE && character->on_ground &&
-               character->input->stick > 0 && !SitsOrHasNoSabers(character);
+        hops = Hops(character) && !pressed && !attack && character->state == STATE_NONE && character->on_ground &&
+               character->input->stick > 0;
     }
     GameJump(character, pressed || hops, held, hops ? flags & ~JUMP_CAN_BACKFLIP : flags, attack, a, b);
     if (hops && character->state == STATE_JUMPING) {

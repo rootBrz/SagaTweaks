@@ -30,7 +30,7 @@ Linux.
 
 **Cut content**
 - Yoda's hover seat from the first LEGO Star Wars: click the right stick (Y on the keyboard) to get in or out, jump to get out
-- Yoda's spinning hops from the first LEGO Star Wars: click the left stick (T on the keyboard) to hop instead of walking
+- Yoda's spinning hops from the first LEGO Star Wars: click the left stick (T on the keyboard) to hop instead of walking while his lightsaber is out
 - Battle droids have their own blaster sound again
 - The echo in the Dagobah cave, Vader's breathing, and lost sounds of General Grievous, Indiana Jones and the AT-AT
 

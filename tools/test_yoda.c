@@ -95,7 +95,13 @@ int main(void)
     assert(g_yoda.state == STATE_NONE && g_flags == JUMP_FLAGS); /* he walks */
 
     Click(BUTTON_LEFT_STICK);
-    assert(g_hops);
+    Tick(0, 0);
+    assert(g_hops && g_yoda.state == STATE_NONE && g_data.jump_move_scale == STOCK_SCALE); /* no lightsaber */
+    g_yoda.saber_flags = SABER_OUT;
+    g_yoda.saber_move = SABER_PUTTING_AWAY;
+    Tick(0, 0);
+    assert(g_yoda.state == STATE_NONE);
+    g_yoda.saber_move = 0;
     for (i = 0; i < COUNT(randoms); i++) {
         g_random = randoms[i];
         Tick(0, 0);
@@ -113,7 +119,6 @@ int main(void)
     assert(g_yoda.state == STATE_NONE);
     g_pad.stick = 1;
 
-    g_yoda.saber_flags = SABER_OUT;
     Tick(0, 0);
     Tick(0, 1);
     assert(g_yoda.state == STATE_NONE && g_yoda.on_ground); /* ready to strike */
