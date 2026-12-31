@@ -1,0 +1,50 @@
+name: continuous
+
+# Builds every push to main and replaces the "continuous" prerelease with the result.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: continuous
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # The shader cache rarely changes: do not spend LFS bandwidth on it for every commit.
+      - name: List LFS files
+        run: git lfs ls-files --long | cut -d' ' -f1 | sort > .git/lfs-ids
+
+      - uses: actions/cache@v4
+        with:
+          path: .git/lfs
+          key: lfs-${{ hashFiles('.git/lfs-ids') }}
+
+      - run: git lfs pull
+
+      - name: Install toolchain
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-mingw-w64-i686 g++-mingw-w64-i686 p7zip-full
+
+      - name: Build and package
+        run: make dist VERSION="$(tr -d '[:space:]' < VERSION)+${GITHUB_SHA::7}"
+
+      - name: Replace release
+        run: |
+          printf 'Latest build of main, commit %s. It may be unstable.\n\n%s\n' \
+            "$GITHUB_SHA" "$(git log -1 --format=%s)" > notes.md
+          if gh release view continuous > /dev/null 2>&1; then
+            gh release delete continuous --cleanup-tag --yes
+          fi
+          gh release create continuous build/SagaTweaks.7z --target "$GITHUB_SHA" \
+            --title "Continuous build" --notes-file notes.md --prerelease --latest=false
