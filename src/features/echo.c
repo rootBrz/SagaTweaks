@@ -10,22 +10,23 @@
 #include "support/log.h"
 #include "support/patch.h"
 
-#define ECHO_RATE 24000 /* what the console's reverb runs at */
+#define ECHO_RATE 48000
 
 /* ===== Reverb ===== */
 
-/* The console's reverb unit with the preset HALL. Its places are in units of 4 samples in a ring that moves on by
- * one sample per step: what is written at one place is read at a lower one later. */
+/* The console's reverb unit with the preset HALL. It works at half of ECHO_RATE: on the left side in even steps, on
+ * the right one in odd steps. Its places are in units of 4 samples in a ring that moves on by one sample every two
+ * steps: what is written at one place is read at a lower one later. */
 #define LINE_SIZE 32768 /* a power of two above the highest place */
 #define DEPTH     0.5f  /* of the console's volume range, set by the game */
 #define VOLUME(value) ((float)(int16_t)(value) / 32768.0f)
 
-/* The first echo comes 41 ms after the sound. Reading it this much earlier makes up for LEAD_FRAMES. */
-#define ADVANCE_FRAMES 960
+/* The first echo comes 41 ms after the sound. Reading it this many samples earlier makes up for LEAD_FRAMES. */
+#define ADVANCE_SAMPLES 960
 
 typedef struct ReverbSide {
-    int same, same_source;           /* reflection to the same side */
-    int crossed, crossed_source;     /* and to the other one */
+    int same, same_source;       /* reflection to the same side */
+    int crossed, crossed_source; /* and to the other one */
     int comb[4];
     int all_pass[2];
 } ReverbSide;
@@ -36,14 +37,19 @@ static const ReverbSide k_sides[2] = {
 };
 static const int k_all_pass_delay[2] = { 0x01A5, 0x0139 };
 
+#define HISTORY_SIZE 64
+#define FILTER_TAPS  39
+
 typedef struct Reverb {
     float line[LINE_SIZE];
+    float inputs[2][HISTORY_SIZE];
+    float outputs[2][HISTORY_SIZE];
     unsigned int step;
 } Reverb;
 
 static float *Place(Reverb *reverb, int units, int samples)
 {
-    return &reverb->line[(reverb->step + (unsigned int)(units * 4 + samples)) % LINE_SIZE];
+    return &reverb->line[(reverb->step / 2 + (unsigned int)(units * 4 + samples)) % LINE_SIZE];
 }
 
 static float Clamp(float value)
@@ -51,10 +57,23 @@ static float Clamp(float value)
     return value > 1.0f ? 1.0f : value < -1.0f ? -1.0f : value;
 }
 
-/* Numbers too small to hear are slow to calculate with. */
-static float DropTiny(float value)
+/* The chip's numbers end at 1. Those too small to hear are slow to calculate with. */
+static float Stored(float value)
 {
-    return fabsf(value) < 1e-12f ? 0.0f : value;
+    return fabsf(value) < 1e-12f ? 0.0f : Clamp(value);
+}
+
+/* The chip's filter between the two rates. It is symmetric, and every second tap but the middle one is 0. */
+static float Filtered(const float history[HISTORY_SIZE], unsigned int newest)
+{
+    static const float taps[] = { -1, 2, -10, 35, -103, 266, -616, 1332, -2960, 10246 };
+    float sum = 16384 * history[(newest - FILTER_TAPS / 2) % HISTORY_SIZE];
+    unsigned int i;
+
+    for (i = 0; i < COUNT(taps); i++)
+        sum += taps[i] * (history[(newest - 2 * i) % HISTORY_SIZE] +
+                          history[(newest - (FILTER_TAPS - 1) + 2 * i) % HISTORY_SIZE]);
+    return sum / 32768;
 }
 
 static void Reflect(Reverb *reverb, int to, int from, float input)
@@ -62,7 +81,7 @@ static void Reflect(Reverb *reverb, int to, int from, float input)
     const float reflection = VOLUME(0x6000), wall = VOLUME(0xC000);
     float last = *Place(reverb, to, -1);
 
-    *Place(reverb, to, 0) = DropTiny((*Place(reverb, from, 0) * wall - input - last) * reflection + last);
+    *Place(reverb, to, 0) = Stored((*Place(reverb, from, 0) * wall - input - last) * reflection + last);
 }
 
 static float ReverbOutput(Reverb *reverb, const ReverbSide *side)
@@ -73,104 +92,147 @@ static float ReverbOutput(Reverb *reverb, const ReverbSide *side)
     int i;
 
     for (i = 0; i < 4; i++)
-        output += *Place(reverb, side->comb[i], ADVANCE_FRAMES) * comb_volume[i];
+        output += *Place(reverb, side->comb[i], ADVANCE_SAMPLES) * comb_volume[i];
     for (i = 0; i < 2; i++) {
         float delayed = *Place(reverb, side->all_pass[i] - k_all_pass_delay[i], 0);
 
-        output = DropTiny(output - delayed * all_pass_volume[i]);
-        *Place(reverb, side->all_pass[i], 0) = output;
+        output -= delayed * all_pass_volume[i];
+        *Place(reverb, side->all_pass[i], 0) = Stored(output);
         output = output * all_pass_volume[i] + delayed;
     }
-    return -output * DEPTH;
+    return Clamp(output);
 }
 
-/* The same input goes to both sides, whose outputs differ. */
-static void ReverbStep(Reverb *reverb, float input, float output[2])
+static void ReverbStep(Reverb *reverb, const float input[2], float output[2])
 {
+    const unsigned int now = reverb->step % HISTORY_SIZE;
+    const int turn = reverb->step % 2;
+    const ReverbSide *side = &k_sides[turn];
+    float filtered;
     int i;
 
-    input = Clamp(input);
     for (i = 0; i < 2; i++)
-        Reflect(reverb, k_sides[i].same, k_sides[i].same_source, input);
+        reverb->inputs[i][now] = Clamp(input[i]);
+    filtered = Filtered(reverb->inputs[turn], now);
+    Reflect(reverb, side->same, side->same_source, filtered);
+    Reflect(reverb, side->crossed, side->crossed_source, filtered);
+    reverb->outputs[turn][now] = ReverbOutput(reverb, side);
+    reverb->outputs[!turn][now] = 0;
     for (i = 0; i < 2; i++)
-        Reflect(reverb, k_sides[i].crossed, k_sides[i].crossed_source, input);
-    for (i = 0; i < 2; i++)
-        output[i] = ReverbOutput(reverb, &k_sides[i]);
+        output[i] = Clamp(2 * Filtered(reverb->outputs[i], now)) * DEPTH; /* 2: every second sample is 0 */
     reverb->step++;
 }
 
 /* ===== Sounds that are playing ===== */
 
-#define BLOCK_FRAMES 240 /* 10 ms */
+#define BLOCK_FRAMES 480 /* 10 ms */
 #define MAX_VOICES   64  /* as many as the game has */
 
-/* shortcut: every sound echoes from the middle, not from its own side; pan the input if that is ever noticed. */
 typedef struct EchoVoice {
     IDirectSoundBuffer *buffer; /* the game's own, which says how loud and high it plays and when it stops */
+    IDirectSound3DBuffer *place;
     WAVEFORMATEX format;
-    double frame;
+    uint64_t position; /* in frames, with 32 bits behind the point: converting floats is slow on the x87 */
 } EchoVoice;
 
-static float FrameAt(const uint8_t *data, const WAVEFORMATEX *format, DWORD frame)
+#define FRAMES(count) ((uint64_t)(count) << 32)
+
+/* The sum of the channels, 16 bits each. */
+static int FrameAt(const uint8_t *data, const WAVEFORMATEX *format, DWORD frame)
 {
     const uint8_t *samples = data + frame * format->nBlockAlign;
-    float sum = 0;
+    int sum = 0;
     int i;
 
     for (i = 0; i < format->nChannels; i++)
-        sum += format->wBitsPerSample == 16 ? (float)((const int16_t *)samples)[i] / 32768.0f
-                                            : (float)(samples[i] - 128) / 128.0f;
-    return sum / format->nChannels;
+        sum += format->wBitsPerSample == 16 ? ((const int16_t *)samples)[i] : (samples[i] - 128) * 256;
+    return sum;
+}
+
+/* As the console's version: the same power from every direction, and what is behind counts as in front. A sound
+ * without a place comes from both sides in full. */
+static void VolumeOfSides(const D3DVECTOR *place, float volume[2])
+{
+    float angle;
+
+    volume[0] = volume[1] = 1.0f;
+    if (place->x == 0.0f && place->y == 0.0f && place->z == 0.0f)
+        return;
+    angle = atan2f(place->x, fabsf(place->z)) / 2 + (float)M_PI / 4;
+    volume[0] = cosf(angle);
+    volume[1] = sinf(angle);
 }
 
 /* Returns 0 when the sound has ended. */
-static int AddSamples(EchoVoice *voice, const uint8_t *data, DWORD frames, float volume, double pace, int looping,
-                      float mix[BLOCK_FRAMES])
+static int AddSamples(EchoVoice *voice, const uint8_t *data, DWORD frames, const float volume[2], uint64_t pace,
+                      int looping, float mix[BLOCK_FRAMES][2])
 {
+    const float scale = 1.0f / (32768.0f * voice->format.nChannels);
+    const float left = volume[0] * scale, right = volume[1] * scale;
     int i;
 
     for (i = 0; i < BLOCK_FRAMES; i++) {
-        DWORD now, half_later;
+        DWORD now, next;
+        int sample, change;
+        float value;
 
-        if (voice->frame >= frames) {
+        if (voice->position >= FRAMES(frames)) {
             if (!looping)
                 return 0;
-            voice->frame = fmod(voice->frame, frames);
+            voice->position %= FRAMES(frames);
         }
-        /* Two readings per step take the edge off what is too high for ECHO_RATE. */
-        now = (DWORD)voice->frame;
-        half_later = (DWORD)(voice->frame + pace / 2) % frames;
-        mix[i] += (FrameAt(data, &voice->format, now) + FrameAt(data, &voice->format, half_later)) * 0.5f * volume;
-        voice->frame += pace;
+        now = (DWORD)(voice->position >> 32);
+        next = now + 1 < frames ? now + 1 : looping ? 0 : now;
+        sample = FrameAt(data, &voice->format, now);
+        change = FrameAt(data, &voice->format, next) - sample;
+        value = (float)sample + (float)change * (float)(int)((uint32_t)voice->position >> 1) * (1.0f / 2147483648.0f);
+        mix[i][0] += value * left;
+        mix[i][1] += value * right;
+        voice->position += pace;
     }
     return 1;
 }
 
-static int MixVoice(EchoVoice *voice, float mix[BLOCK_FRAMES])
+static int MixVoice(EchoVoice *voice, float mix[BLOCK_FRAMES][2])
 {
+    D3DVECTOR place = { .x = 0 };
+    float volume[2], loudness;
     DWORD status, rate, size;
-    LONG volume;
+    LONG hundredths_of_db;
     void *data;
     int playing = 1;
 
     if (FAILED(IDirectSoundBuffer_GetStatus(voice->buffer, &status)) || !(status & DSBSTATUS_PLAYING))
         return 0;
-    if (FAILED(IDirectSoundBuffer_GetVolume(voice->buffer, &volume)) ||
+    if (FAILED(IDirectSoundBuffer_GetVolume(voice->buffer, &hundredths_of_db)) ||
         FAILED(IDirectSoundBuffer_GetFrequency(voice->buffer, &rate)) ||
         FAILED(IDirectSoundBuffer_Lock(voice->buffer, 0, 0, &data, &size, NULL, NULL, DSBLOCK_ENTIREBUFFER)))
         return 0;
+    if (voice->place)
+        IDirectSound3DBuffer_GetPosition(voice->place, &place);
+    VolumeOfSides(&place, volume);
+    loudness = powf(10.0f, (float)hundredths_of_db / 2000.0f);
+    volume[0] *= loudness;
+    volume[1] *= loudness;
     if (size >= voice->format.nBlockAlign)
-        playing = AddSamples(voice, data, size / voice->format.nBlockAlign, powf(10.0f, (float)volume / 2000.0f),
-                             (double)rate / ECHO_RATE, (status & DSBSTATUS_LOOPING) != 0, mix);
+        playing = AddSamples(voice, data, size / voice->format.nBlockAlign, volume, FRAMES(rate) / ECHO_RATE,
+                             (status & DSBSTATUS_LOOPING) != 0, mix);
     IDirectSoundBuffer_Unlock(voice->buffer, data, 0, NULL, 0);
     return playing;
+}
+
+static void ReleaseVoice(EchoVoice *voice)
+{
+    if (voice->place)
+        IDirectSound3DBuffer_Release(voice->place);
+    IDirectSoundBuffer_Release(voice->buffer);
 }
 
 /* ===== Output ===== */
 
 #define FRAME_SIZE    4 /* stereo, 16 bits */
-#define OUTPUT_FRAMES 4800
-#define LEAD_FRAMES   ADVANCE_FRAMES /* how far the echo is written ahead of what is heard */
+#define OUTPUT_FRAMES 9600
+#define LEAD_FRAMES   (2 * ADVANCE_SAMPLES) /* how far the echo is written ahead of what is heard */
 #define QUIET_BLOCKS  100
 #define QUIET_LEVEL   (1.0f / 32768.0f)
 
@@ -185,7 +247,7 @@ static struct {
     Reverb reverb;
 } g_echo;
 
-static void MixVoices(float mix[BLOCK_FRAMES])
+static void MixVoices(float mix[BLOCK_FRAMES][2])
 {
     int i = 0;
 
@@ -196,7 +258,7 @@ static void MixVoices(float mix[BLOCK_FRAMES])
         if (MixVoice(&g_echo.voices[i], mix)) {
             i++;
         } else {
-            IDirectSoundBuffer_Release(g_echo.voices[i].buffer);
+            ReleaseVoice(&g_echo.voices[i]);
             g_echo.voices[i] = g_echo.voices[--g_echo.voice_count];
         }
     }
@@ -205,7 +267,7 @@ static void MixVoices(float mix[BLOCK_FRAMES])
 
 static void RenderBlock(int16_t block[BLOCK_FRAMES][2])
 {
-    float mix[BLOCK_FRAMES] = { 0 };
+    float mix[BLOCK_FRAMES][2] = { { 0 } };
     float peak = 0;
     int i, side;
 
@@ -336,6 +398,8 @@ static void AddVoice(IDirectSoundBuffer *buffer)
     EnterCriticalSection(&g_echo.lock);
     if (g_echo.voice_count < MAX_VOICES) {
         IDirectSoundBuffer_AddRef(buffer);
+        if (FAILED(IDirectSoundBuffer_QueryInterface(buffer, &IID_IDirectSound3DBuffer, (void **)&voice.place)))
+            voice.place = NULL;
         g_echo.voices[g_echo.voice_count++] = voice;
     }
     LeaveCriticalSection(&g_echo.lock);

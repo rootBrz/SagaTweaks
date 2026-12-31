@@ -82,7 +82,7 @@ build/test_seat_motion.exe: tools/test_seat_motion.c src/features/seat_motion.c 
 	$(CC) $(TEST_CFLAGS) -o $@ $< $(SUPPORT)
 
 build/test_echo.exe: tools/test_echo.c src/features/echo.c $(SUPPORT) $(HEADERS) | build/obj
-	$(CC) $(TEST_CFLAGS) -o $@ $< $(SUPPORT)
+	$(CC) $(TEST_CFLAGS) -o $@ $< $(SUPPORT) -ldxguid
 
 test: test-echo test-seat-motion test-mods test-settings test-input test-compiler test-patch test-freeze test-ambient-occlusion
 
