@@ -42,9 +42,17 @@ static void PutJump(uintptr_t address, const void *function)
     *(int32_t *)(address + 1) = (int32_t)((uintptr_t)function - address - 5);
 }
 
-static void Reserve(uintptr_t from, uintptr_t to)
+/* Part of the exe, so that nothing else can be at the game's addresses: the exe is loaded first, at 0x400000. */
+#define GAME_START 0x00500000
+#define GAME_END   0x02980000
+static uint8_t g_game[GAME_END - 0x00400000];
+
+static void MakeRoom(void)
 {
-    assert(VirtualAlloc((void *)from, to - from, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE));
+    DWORD old;
+
+    assert((uintptr_t)g_game <= GAME_START && (uintptr_t)g_game + sizeof g_game >= GAME_END);
+    assert(VirtualProtect((void *)GAME_START, 0x200000, PAGE_EXECUTE_READWRITE, &old)); /* the functions */
 }
 
 static void Land(void)
@@ -71,8 +79,7 @@ int main(void)
     static const int randoms[] = { 0, 21845, 21846, 65535 }, spins[] = { 3, 3, 23, 29 };
     int i;
 
-    Reserve(0x00500000, 0x00A00000);
-    Reserve(0x02970000, 0x02980000);
+    MakeRoom();
     PutJump(ADDR_JUMP, Jump);
     PutJump(ADDR_RANDOM, Random);
     PutJump(0x0062E650, StartAnimation);

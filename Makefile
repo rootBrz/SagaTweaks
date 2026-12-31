@@ -81,9 +81,8 @@ build/test_ambient_occlusion.exe: tools/test_ambient_occlusion.c src/display/amb
 build/test_seat_motion.exe: tools/test_seat_motion.c src/features/seat_motion.c $(SUPPORT) $(HEADERS) | build/obj
 	$(CC) $(TEST_CFLAGS) -o $@ $< $(SUPPORT)
 
-# Its own code must not be where the game's is.
 build/test_yoda.exe: tools/test_yoda.c src/features/cut_content.c src/features/seat_motion.c $(SUPPORT) $(HEADERS) | build/obj
-	$(CC) $(TEST_CFLAGS) -Wl,--image-base,0x10000000 -o $@ $< src/features/seat_motion.c $(SUPPORT)
+	$(CC) $(TEST_CFLAGS) -Wl,--image-base,0x400000,--disable-dynamicbase -o $@ $< src/features/seat_motion.c $(SUPPORT)
 
 build/test_echo.exe: tools/test_echo.c src/features/echo.c $(SUPPORT) $(HEADERS) | build/obj
 	$(CC) $(TEST_CFLAGS) -o $@ $< $(SUPPORT) -ldxguid
