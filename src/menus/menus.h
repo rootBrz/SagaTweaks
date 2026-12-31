@@ -3,6 +3,7 @@
 #include <stddef.h>
 
 #include "game/menu.h"
+#include "support/patch.h"
 
 static inline int IsPressed(const Menu *menu) { return menu->left || menu->right || menu->select; }
 static inline void PlaySelectSound(void) { game_menu_sound = game_sound_select; }
@@ -20,20 +21,15 @@ static inline int UpdateAsRow(Menu *menu, MenuUpdateFn stock_update, int stock_r
     return result;
 }
 
-int MainMenuReady(void);
-void MainMenuInstall(void);
+extern const Feature k_main_menu_feature;
 
-int OptionsPageReady(void);
-void OptionsPageInstall(void);
+extern const Feature k_options_page_feature;
 
-int EffectsPageReady(void);
-void EffectsPageInstall(void);
+extern const Feature k_effects_page_feature;
 
-int VideoPageReady(void);
-void VideoPageInstall(void);
+extern const Feature k_video_page_feature;
 
-int CustomPageReady(void);
-void CustomPageInstall(void);
+extern const Feature k_custom_pages_feature;
 void OpenTweaksPage(void);
 void OpenModsPage(void);
 

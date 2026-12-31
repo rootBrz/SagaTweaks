@@ -156,18 +156,14 @@ void ReleaseMenuPlayer2(void)
     Log("player 2 slot taken in the main menu released\n");
 }
 
-int PlayersReady(void)
-{
-    return IsCall(ADDR_RESEAT_CALL);
-}
+static const PatchEntry k_players_patches[] = {
+    { SITE(ADDR_RESEAT_CALL), CALLS_ANYTHING, CALL_TO(ReseatPlayers) },
+};
 
-void PlayersInstall(void)
-{
-    PatchGroup group = { .name = "device refresh" };
-
-    PatchCall(&group, ADDR_RESEAT_CALL, ReseatPlayers);
-    FinishPatches(&group);
-}
+const Feature k_players_feature = {
+    .name = "device refresh",
+    PATCHES(k_players_patches),
+};
 
 /* ===== Pad layout ===== */
 
@@ -222,18 +218,13 @@ int LayoutMissing(int device)
     return !LayoutKnown(device) && !FindLayout(game_input_state, ALL_LAYOUTS, device, -1);
 }
 
-int PadLayoutReady(void)
-{
-    static const uint32_t rumblepad2_id = RUMBLEPAD2_ID;
+static const PatchEntry k_pad_layout_patches[] = {
+    { SITE(ADDR_FIND_LAYOUT), HOLDS(0x56, 0x8B, 0x74, 0x24, 0x0C),
+      DETOUR(FindLayout, FIND_LAYOUT_HEAD, &g_find_layout) },
+    { SITE(ADDR_LAYOUT_RUMBLEPAD2 + offsetof(PadLayout, product_id)), HOLDS_VALUE(RUMBLEPAD2_ID) },
+};
 
-    return SITE_HOLDS(ADDR_FIND_LAYOUT, 0x56, 0x8B, 0x74, 0x24, 0x0C) &&
-           SiteHolds(ADDR_LAYOUT_RUMBLEPAD2 + offsetof(PadLayout, product_id), &rumblepad2_id, sizeof rumblepad2_id);
-}
-
-void PadLayoutInstall(void)
-{
-    PatchGroup group = { .name = "layout for unknown gamepads" };
-
-    HookFunction(&group, ADDR_FIND_LAYOUT, FindLayout, FIND_LAYOUT_HEAD, &g_find_layout);
-    FinishPatches(&group);
-}
+const Feature k_pad_layout_feature = {
+    .name = "layout for unknown gamepads",
+    PATCHES(k_pad_layout_patches),
+};

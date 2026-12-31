@@ -125,28 +125,19 @@ ASM_STUB(LoadSaberPush2,
     RETURN_TO(ADDR_SABER_PUSH_2_END)
 );
 
-int PushesReady(void)
-{
-    return SITE_HOLDS(ADDR_KNOCKBACK, 0xD9, 0x44, 0x24, 0x1C, 0xD9, 0xC0) &&
-           SITE_HOLDS(ADDR_OBJECT_PUSH, 0xD9, 0x44, 0x24, 0x0C, 0xD9, 0xC0) &&
-           SITE_HOLDS(ADDR_SABER_PUSH_1, 0xD9, 0x41, 0x18, 0x83, 0xC4, 0x08) &&
-           SITE_HOLDS(ADDR_SABER_PUSH_2, 0xD9, 0x42, 0x18, 0xD8, 0x4C, 0x24, 0x20) &&
-           ReadsVariable(ADDR_LOAD_ARC_KICK, 0xD9, 0x05, ADDR_ARC_KICK);
-}
+static const PatchEntry k_pushes_patches[] = {
+    { SITE(ADDR_KNOCKBACK), HOLDS(0xD9, 0x44, 0x24, 0x1C, 0xD9, 0xC0), CALL_OVER(LoadKnockback, 6) },
+    { SITE(ADDR_OBJECT_PUSH), HOLDS(0xD9, 0x44, 0x24, 0x0C, 0xD9, 0xC0), CALL_OVER(LoadObjectPush, 6) },
+    { SITE(ADDR_SABER_PUSH_1), HOLDS(0xD9, 0x41, 0x18, 0x83, 0xC4, 0x08), JUMP_OVER(LoadSaberPush1, 6) },
+    { SITE(ADDR_SABER_PUSH_2), HOLDS(0xD9, 0x42, 0x18, 0xD8, 0x4C, 0x24, 0x20), JUMP_OVER(LoadSaberPush2, 7) },
+    { SITE(ADDR_LOAD_ARC_KICK), READS(0xD9, 0x05, ADDR_ARC_KICK), READ_FROM(&g_arc_kick) },
+};
 
-void PushesInstall(void)
-{
-    PatchGroup group = { .name = "knockback, object, saber and lightning pushes" };
-
-    if (!g_settings.fix_gameplay)
-        return;
-    PatchCallPadded(&group, ADDR_KNOCKBACK, LoadKnockback, 6);
-    PatchCallPadded(&group, ADDR_OBJECT_PUSH, LoadObjectPush, 6);
-    PatchJump(&group, ADDR_SABER_PUSH_1, LoadSaberPush1, 6);
-    PatchJump(&group, ADDR_SABER_PUSH_2, LoadSaberPush2, 7);
-    PatchVariable(&group, ADDR_LOAD_ARC_KICK, &g_arc_kick);
-    FinishPatches(&group);
-}
+const Feature k_pushes_feature = {
+    .name = "knockback, object, saber and lightning pushes",
+    .setting = &g_settings.fix_gameplay,
+    PATCHES(k_pushes_patches),
+};
 
 /* ===== Damping ===== */
 
@@ -192,42 +183,37 @@ ASM_STUB(LoseSpeedBoost,
 );
 
 /* fstp st(0); fld qword [g_wall_push_step] */
-static void PatchWallPushStep(PatchGroup *group)
+static uint8_t g_wall_push_code[16];
+
+static int MakeWallPushCode(void)
 {
-    uint8_t code[16];
     uint32_t step = (uint32_t)(uintptr_t)&g_wall_push_step;
 
-    memset(code, 0x90, sizeof code);
-    code[0] = 0xDD;
-    code[1] = 0xD8;
-    code[2] = 0xDD;
-    code[3] = 0x05;
-    memcpy(code + 4, &step, sizeof step);
-    PatchBytes(group, ADDR_WALL_PUSH_STEP, code, sizeof code);
+    memset(g_wall_push_code, 0x90, sizeof g_wall_push_code);
+    g_wall_push_code[0] = 0xDD;
+    g_wall_push_code[1] = 0xD8;
+    g_wall_push_code[2] = 0xDD;
+    g_wall_push_code[3] = 0x05;
+    memcpy(g_wall_push_code + 4, &step, sizeof step);
+    return 1;
 }
 
-int DampingReady(void)
-{
-    return ReadsVariable(ADDR_DAMP_STEP_UP, 0xDC, 0x0D, ADDR_THREE_QUARTERS) &&
-           ReadsVariable(ADDR_DAMP_SPEED_BOOST_1, 0xDC, 0x0D, ADDR_HALF) &&
-           ReadsVariable(ADDR_DAMP_SPEED_BOOST_2, 0xDC, 0x0D, ADDR_HALF) &&
-           SITE_HOLDS(ADDR_WALL_PUSH_STEP, 0xD9, 0xC0, 0xD9, 0xE8, 0xDE, 0xF1, 0xDC, 0x35, 0xC8, 0x31, 0x75, 0x00,
-                      0xDC, 0xC0, 0xDE, 0xC9) &&
-           SITE_HOLDS(ADDR_BOOST_RESET, 0xD9, 0xE8, 0xD9, 0x9E, 0x78, 0x0D, 0x00, 0x00);
-}
+static const PatchEntry k_damping_patches[] = {
+    { SITE(ADDR_DAMP_STEP_UP), READS(0xDC, 0x0D, ADDR_THREE_QUARTERS), READ_FROM(&g_three_quarters) },
+    { SITE(ADDR_DAMP_SPEED_BOOST_1), READS(0xDC, 0x0D, ADDR_HALF), READ_FROM(&g_half) },
+    { SITE(ADDR_DAMP_SPEED_BOOST_2), READS(0xDC, 0x0D, ADDR_HALF), READ_FROM(&g_half) },
+    { SITE(ADDR_WALL_PUSH_STEP), HOLDS(0xD9, 0xC0, 0xD9, 0xE8, 0xDE, 0xF1, 0xDC, 0x35, 0xC8, 0x31, 0x75, 0x00, 0xDC,
+            0xC0, 0xDE, 0xC9),
+      DATA(g_wall_push_code, sizeof g_wall_push_code) },
+    { SITE(ADDR_BOOST_RESET), HOLDS(0xD9, 0xE8, 0xD9, 0x9E, 0x78, 0x0D, 0x00, 0x00),
+      JUMP_OVER(LoseSpeedBoost, BOOST_RESET_SIZE), .setting = &g_settings.fix_gameplay },
+};
 
-void DampingInstall(void)
-{
-    PatchGroup group = { .name = "hero damping, wall push and speed boost" };
-
-    PatchVariable(&group, ADDR_DAMP_STEP_UP, &g_three_quarters);
-    PatchVariable(&group, ADDR_DAMP_SPEED_BOOST_1, &g_half);
-    PatchVariable(&group, ADDR_DAMP_SPEED_BOOST_2, &g_half);
-    PatchWallPushStep(&group);
-    if (g_settings.fix_gameplay)
-        PatchJump(&group, ADDR_BOOST_RESET, LoseSpeedBoost, BOOST_RESET_SIZE);
-    FinishPatches(&group);
-}
+const Feature k_damping_feature = {
+    .name = "hero damping, wall push and speed boost",
+    PATCHES(k_damping_patches),
+    .prepare = MakeWallPushCode,
+};
 
 /* ===== Collision ===== */
 
@@ -265,29 +251,6 @@ static const double k_stock_push[PUSH_OFFSETS] = {
 static double g_push[PUSH_OFFSETS] = {
     0.0003000000142492354, 0.0006000000284984708, 0.0008999999845400453, 0.001500000013038516,
     0.0035000001080334187, 0.004000000189989805, 0.009999999776482582, 0.0010000000474974513
-};
-
-typedef struct PushLoad {
-    uintptr_t site;
-    uintptr_t variable;
-    int push;
-} PushLoad;
-
-static const PushLoad k_push_loads[] = {
-    { 0x00677FD6, 0x0076E190, PUSH_0003 },
-    { 0x00678036, 0x0076E190, PUSH_0003 },
-    { 0x00678096, 0x0076E190, PUSH_0003 },
-    { 0x00678A5C, 0x0076E190, PUSH_0003 },
-    { 0x00678967, 0x0076E1A8, PUSH_0006 },
-    { 0x00678998, 0x0076E1A0, PUSH_0009 },
-    { 0x006787C2, 0x0076E1B8, PUSH_0015 },
-    { 0x00678BE8, 0x0076E198, PUSH_0035 },
-    { 0x00678CA0, 0x0076E198, PUSH_0035 },
-    { 0x00679037, 0x0076E1C8, PUSH_004 },
-    { 0x00678CC1, 0x007531A8, PUSH_01 },
-    { 0x0068FE03, 0x00753180, PUSH_001 },
-    { 0x00679675, 0x007531A8, PUSH_01 },
-    { 0x0068CA90, 0x007531A8, PUSH_01 },
 };
 
 static float g_close_distance = CLOSE_DISTANCE;
@@ -344,37 +307,28 @@ static int __cdecl ProbeStepUp(int argument, float *position)
 }
 
 /* fadd, fmul, fld or fsubr qword [variable]. */
-static int IsPushLoad(const PushLoad *load)
-{
-    const uint8_t *code = (const uint8_t *)load->site;
-    int reads_double = (code[0] == 0xDC || code[0] == 0xDD) && (code[1] & 0xC7) == 0x05;
+static const PatchEntry k_collision_patches[] = {
+    { SITE(ADDR_LOAD_CLOSE_DISTANCE), READS(0xD9, 0x05, ADDR_CLOSE_DISTANCE), READ_FROM(&g_close_distance) },
+    { SITE(ADDR_LOAD_CLOSE_DISTANCE_2), READS(0xD9, 0x05, ADDR_CLOSE_DISTANCE_2), READ_FROM(&g_close_distance_2) },
+    { SITE(0x00677FD6), READS(0xDC, 0x05, 0x0076E190), READ_FROM(&g_push[PUSH_0003]) },
+    { SITE(0x00678036), READS(0xDC, 0x05, 0x0076E190), READ_FROM(&g_push[PUSH_0003]) },
+    { SITE(0x00678096), READS(0xDC, 0x05, 0x0076E190), READ_FROM(&g_push[PUSH_0003]) },
+    { SITE(0x00678A5C), READS(0xDC, 0x0D, 0x0076E190), READ_FROM(&g_push[PUSH_0003]) },
+    { SITE(0x00678967), READS(0xDD, 0x05, 0x0076E1A8), READ_FROM(&g_push[PUSH_0006]) },
+    { SITE(0x00678998), READS(0xDD, 0x05, 0x0076E1A0), READ_FROM(&g_push[PUSH_0009]) },
+    { SITE(0x006787C2), READS(0xDD, 0x05, 0x0076E1B8), READ_FROM(&g_push[PUSH_0015]) },
+    { SITE(0x00678BE8), READS(0xDD, 0x05, 0x0076E198), READ_FROM(&g_push[PUSH_0035]) },
+    { SITE(0x00678CA0), READS(0xDC, 0x2D, 0x0076E198), READ_FROM(&g_push[PUSH_0035]) },
+    { SITE(0x00679037), READS(0xDC, 0x0D, 0x0076E1C8), READ_FROM(&g_push[PUSH_004]) },
+    { SITE(0x00678CC1), READS(0xDD, 0x05, 0x007531A8), READ_FROM(&g_push[PUSH_01]) },
+    { SITE(0x0068FE03), READS(0xDD, 0x05, 0x00753180), READ_FROM(&g_push[PUSH_001]) },
+    { SITE(0x00679675), READS(0xDD, 0x05, 0x007531A8), READ_FROM(&g_push[PUSH_01]) },
+    { SITE(0x0068CA90), READS(0xDD, 0x05, 0x007531A8), READ_FROM(&g_push[PUSH_01]) },
+    { SITE(ADDR_STEP_UP_CALL), CALLS(ADDR_STEP_UP), CALL_TO(ProbeStepUp), .setting = &g_settings.fix_gameplay },
+    { SITE(ADDR_REBUILD_VELOCITY_CALL), CALLS(ADDR_SCALE_VECTOR), CALL_TO(RebuildVelocity) },
+};
 
-    return ReadsVariable(load->site, reads_double ? code[0] : 0xDC, reads_double ? code[1] : 0x05, load->variable);
-}
-
-int CollisionReady(void)
-{
-    int i;
-
-    for (i = 0; i < COUNT(k_push_loads); i++)
-        if (!IsPushLoad(&k_push_loads[i]))
-            return 0;
-    return ReadsVariable(ADDR_LOAD_CLOSE_DISTANCE, 0xD9, 0x05, ADDR_CLOSE_DISTANCE) &&
-           ReadsVariable(ADDR_LOAD_CLOSE_DISTANCE_2, 0xD9, 0x05, ADDR_CLOSE_DISTANCE_2) &&
-           IsCallTo(ADDR_REBUILD_VELOCITY_CALL, ADDR_SCALE_VECTOR) && IsCallTo(ADDR_STEP_UP_CALL, ADDR_STEP_UP);
-}
-
-void CollisionInstall(void)
-{
-    PatchGroup group = { .name = "collision tolerances and contact velocity" };
-    int i;
-
-    PatchVariable(&group, ADDR_LOAD_CLOSE_DISTANCE, &g_close_distance);
-    PatchVariable(&group, ADDR_LOAD_CLOSE_DISTANCE_2, &g_close_distance_2);
-    for (i = 0; i < COUNT(k_push_loads); i++)
-        PatchVariable(&group, k_push_loads[i].site, &g_push[k_push_loads[i].push]);
-    if (g_settings.fix_gameplay)
-        PatchCall(&group, ADDR_STEP_UP_CALL, ProbeStepUp);
-    PatchCall(&group, ADDR_REBUILD_VELOCITY_CALL, RebuildVelocity);
-    FinishPatches(&group);
-}
+const Feature k_collision_feature = {
+    .name = "collision tolerances and contact velocity",
+    PATCHES(k_collision_patches),
+};

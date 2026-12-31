@@ -227,32 +227,22 @@ static int __cdecl ResetAllAreas(void)
     return result;
 }
 
-int PreloadReady(void)
-{
-    if (!g_settings.preload_areas)
-        return 1;
-    return IsCallTo(ADDR_LOAD_CALL, ADDR_AREA_LOAD) && IsCallTo(ADDR_ACTIVATE_CALL, ADDR_AREA_ACTIVATE) &&
-           IsCallTo(ADDR_CLEANUP_CALL, ADDR_AREA_CLEANUP) && IsCallTo(ADDR_RESET_ALL_CALL, ADDR_AREA_RESET_ALL) &&
-           SITE_HOLDS(ADDR_PUSH_LOADER, 0x68, 0x30, 0x06, 0x56, 0x00) &&
-           SITE_HOLDS(ADDR_STOP_LOAD, 0xC7, 0x05, 0x40, 0xD8, 0x93, 0x00, 0x01, 0x00, 0x00, 0x00) &&
-           SITE_HOLDS(ADDR_REORDER_PLANTS, 0x81, 0xEC, 0x00, 0x0C, 0x00, 0x00) &&
-           SITE_HOLDS(ADDR_OTHER_AREA, 0xB8, 0x58, 0xD8, 0x93, 0x00);
-}
+static const uint8_t k_return[] = { 0xC3 };
 
-void PreloadInstall(void)
-{
-    PatchGroup group = { .name = "area preload" };
+static const PatchEntry k_area_preload_patches[] = {
+    { SITE(ADDR_LOAD_CALL), CALLS(ADDR_AREA_LOAD), CALL_TO(LoadArea) },
+    { SITE(ADDR_PUSH_LOADER), HOLDS(0x68, 0x30, 0x06, 0x56, 0x00), ADDRESS_AT(1, LoadArea) },
+    { SITE(ADDR_ACTIVATE_CALL), CALLS(ADDR_AREA_ACTIVATE), CALL_TO(ActivateArea) },
+    { SITE(ADDR_CLEANUP_CALL), CALLS(ADDR_AREA_CLEANUP), CALL_TO(CleanUpArea) },
+    { SITE(ADDR_RESET_ALL_CALL), CALLS(ADDR_AREA_RESET_ALL), CALL_TO(ResetAllAreas) },
+    { SITE(ADDR_STOP_LOAD), HOLDS(0xC7, 0x05, 0x40, 0xD8, 0x93, 0x00, 0x01, 0x00, 0x00, 0x00),
+      CALL_OVER(StopLoadForDoor, STOP_LOAD_SIZE) },
+    { SITE(ADDR_REORDER_PLANTS), HOLDS(0x81, 0xEC, 0x00, 0x0C, 0x00, 0x00), DATA(k_return, sizeof k_return) },
+    { SITE(ADDR_OTHER_AREA), HOLDS(0xB8, 0x58, 0xD8, 0x93, 0x00), JUMP_OVER(OtherAreaId, OTHER_AREA_HEAD) },
+};
 
-    PoolInit();
-    if (!g_settings.preload_areas)
-        return;
-    PatchCall(&group, ADDR_LOAD_CALL, LoadArea);
-    PatchValue(&group, ADDR_PUSH_LOADER + 1, (uint32_t)(uintptr_t)LoadArea);
-    PatchCall(&group, ADDR_ACTIVATE_CALL, ActivateArea);
-    PatchCall(&group, ADDR_CLEANUP_CALL, CleanUpArea);
-    PatchCall(&group, ADDR_RESET_ALL_CALL, ResetAllAreas);
-    PatchCallPadded(&group, ADDR_STOP_LOAD, StopLoadForDoor, STOP_LOAD_SIZE);
-    PatchBytes(&group, ADDR_REORDER_PLANTS, (const uint8_t[]){ 0xC3 }, 1); /* ret */
-    PatchJump(&group, ADDR_OTHER_AREA, OtherAreaId, OTHER_AREA_HEAD);
-    FinishPatches(&group);
-}
+const Feature k_area_preload_feature = {
+    .name = "area preload",
+    .setting = &g_settings.preload_areas,
+    PATCHES(k_area_preload_patches),
+};

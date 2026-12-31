@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #pragma once
 #include "game/area.h"
+#include "support/patch.h"
 
-int PreloadReady(void);
-void PreloadInstall(void);
+extern const Feature k_area_preload_feature;
 void PreloadFrame(void);
 
 int __cdecl ActivateArea(void);
@@ -14,8 +14,6 @@ int __cdecl CleanUpArea(void);
 /* Hooks for the game's area load and for "the other loaded area". */
 int __cdecl LoadArea(void);
 int __cdecl OtherAreaId(const Area *current);
-
-void PoolInit(void);
 
 /* Makes slots for other areas, as many as the memory budget and the game's tables allow. */
 int GrowPool(const Area *current);

@@ -43,54 +43,139 @@ static void __cdecl PlaySoundOfType(Character *character, int sound, float pause
         GameIdleSound(character, data->idle_sound, (float)data->idle_pause);
 }
 
-int JawaSoundReady(void)
+static const PatchEntry k_jawa_sound_patches[] = {
+    { SITE(ADDR_JAWA_SOUND_CALL), HOLDS(0xE8, 0x7F, 0x3F, 0x09, 0x00), CALL_TO(PlaySoundOfType) },
+};
+
+const Feature k_jawa_sound_feature = {
+    .name = "Jawa idle sound",
+    PATCHES(k_jawa_sound_patches),
+};
+
+/* ===== Vader's breathing, Grievous's sounds ===== */
+
+/* The game loads all of these with the two, but plays nothing for Vader and the Jedi's sounds for Grievous. */
+#define SPIN_BLOCK "GrievSpinBlock"
+
+static int IsSpinBlocking(const Character *character)
 {
-    return SITE_HOLDS(ADDR_JAWA_SOUND_CALL, 0xE8, 0x7F, 0x3F, 0x09, 0x00);
+    return character->id == game_grievous_id && GameAnimationOf(character) == ANIMATION_BLOCK_1;
 }
 
-void JawaSoundInstall(void)
+static void KeepLoopPlaying(const char *name, const Character *character, float near_range, float far_range)
 {
-    PatchGroup group = { .name = "Jawa idle sound" };
+    int loop = GameFindSample(name);
 
-    PatchCall(&group, ADDR_JAWA_SOUND_CALL, PlaySoundOfType);
-    FinishPatches(&group);
+    if (loop == NO_SOUND)
+        return;
+    game_samples[loop].pitch_random = 0.0f;
+    game_samples[loop].volume_random = 0.0f;
+    game_samples[loop].near_range = near_range;
+    game_samples[loop].far_range = far_range;
+    GamePlaySampleAt(loop, character->position);
 }
 
-/* ===== Vader's breathing ===== */
-
-/* The game loads the breathing with Darth Vader, but nothing plays it. */
-static void __cdecl IdleUpdateWithBreathing(Character *character)
+/* As in LEGO Star Wars II, whose sound list also has these ranges: a boss is heard from far away. */
+static void Breathe(const Character *character)
 {
-    int breathing;
+    int animation = GameAnimationOf(character);
 
+    if (animation != ANIMATION_IDLE && animation != ANIMATION_WEAPON_IDLE)
+        return;
+    if (character->script_flags & CHARACTER_BOSS)
+        KeepLoopPlaying("VaderBreatheLpFar", character, 10.0f, 50.0f);
+    else
+        KeepLoopPlaying("VaderBreatheLp", character, 1.0f, 5.0f);
+}
+
+static void __cdecl IdleUpdateWithLoops(Character *character)
+{
     GameIdleUpdate(character);
-    if (character->id != game_darth_vader_id)
-        return;
-    breathing = GameFindSample("VaderBreatheLp");
-    if (breathing == NO_SOUND)
-        return;
-    game_samples[breathing].pitch_random = 0.0f;
-    game_samples[breathing].volume_random = 0.0f;
-    GamePlaySampleAt(breathing, character->position);
+    if (g_settings.vader_breathing && character->id == game_darth_vader_id)
+        Breathe(character);
+    if (IsSpinBlocking(character))
+        KeepLoopPlaying(SPIN_BLOCK, character, 0.0f, 0.0f);
 }
 
 /* A character out of view gets the full update every tenth frame, and the second call on the others. */
 static const uintptr_t k_idle_updates[] = { 0x00418B98, 0x00435465 };
 
-int VaderBreathingReady(void)
+/* mov ecx, [esp+4]; mov eax, [ecx+54h] and push esi; mov esi, [esp+0Ch] */
+#define JUMP_SOUND_HEAD 7
+#define LAND_SOUND_HEAD 5
+
+typedef void(__cdecl *MoveSoundFn)(Character *, int);
+
+static MoveSoundFn g_jump_sound;
+static MoveSoundFn g_land_sound;
+
+static void PlayMove(Character *character, int move, const char *grievous_sound, MoveSoundFn stock)
 {
-    return AreCallsTo(k_idle_updates, COUNT(k_idle_updates), ADDR_IDLE_UPDATE);
+    int sound = NO_SOUND;
+
+    if (grievous_sound && character->id == game_grievous_id)
+        sound = GameFindSample(grievous_sound);
+    if (sound == NO_SOUND)
+        stock(character, move);
+    else
+        GamePlaySampleAt(sound, character->sound_position);
 }
 
-void VaderBreathingInstall(void)
+static void __cdecl PlayJump(Character *character, int move)
 {
-    PatchGroup group = { .name = "Vader breathing" };
+    const char *sound = move == JUMP_BACKFLIP ? "GrievRollBack" : move == JUMP_SLAM ? "GrievJumpSlam" : NULL;
 
-    if (!g_settings.vader_breathing)
-        return;
-    PatchCalls(&group, k_idle_updates, COUNT(k_idle_updates), IdleUpdateWithBreathing);
-    FinishPatches(&group);
+    PlayMove(character, move, sound, g_jump_sound);
 }
+
+static void __cdecl PlayLanding(Character *character, int move)
+{
+    PlayMove(character, move, move == LAND_SLAM ? "GrievX2Slam" : NULL, g_land_sound);
+}
+
+/* movzx ecx, word [eax+28h]; cmp cx, -1: the sound of an animation effect (eax) of a character (esi) */
+#define ADDR_EFFECT_SOUND 0x0062D290
+#define EFFECT_SOUND_SIZE 8
+
+/* The saber hits of the block animation make way for the loop. */
+static int __cdecl EffectSound(const Character *character, const AnimationEffect *effect)
+{
+    if (IsSpinBlocking(character) && GameFindSample(SPIN_BLOCK) != NO_SOUND)
+        return NO_SOUND;
+    return effect->sound;
+}
+
+/* The code around it still needs eax and edx, and the flags of the comparison. */
+static void __attribute__((naked)) EffectSoundThunk(void)
+{
+    __asm__("pushl %%edx\n\t"
+            "pushl %%eax\n\t"
+            "pushl %%eax\n\t"
+            "pushl %%esi\n\t"
+            "call %P0\n\t"
+            "addl $8, %%esp\n\t"
+            "movzwl %%ax, %%ecx\n\t"
+            "popl %%eax\n\t"
+            "popl %%edx\n\t"
+            "cmpw $-1, %%cx\n\t"
+            "ret"
+            :
+            : "i"(EffectSound));
+}
+
+static const PatchEntry k_character_sounds_patches[] = {
+    { SITES(k_idle_updates), CALLS(ADDR_IDLE_UPDATE), CALL_TO(IdleUpdateWithLoops) },
+    { SITE(ADDR_EFFECT_SOUND), HOLDS(0x0F, 0xB7, 0x48, 0x28, 0x66, 0x83, 0xF9, 0xFF),
+      CALL_OVER(EffectSoundThunk, EFFECT_SOUND_SIZE) },
+    { SITE(ADDR_JUMP_SOUND), HOLDS(0x8B, 0x4C, 0x24, 0x04, 0x8B, 0x41, 0x54),
+      DETOUR(PlayJump, JUMP_SOUND_HEAD, &g_jump_sound) },
+    { SITE(ADDR_LAND_SOUND), HOLDS(0x56, 0x8B, 0x74, 0x24, 0x0C), DETOUR(PlayLanding, LAND_SOUND_HEAD, &g_land_sound) },
+};
+
+const Feature k_character_sounds_feature = {
+    .name = "Vader and Grievous sounds",
+    PATCHES(k_character_sounds_patches),
+};
 
 /* ===== High jump ===== */
 
@@ -98,20 +183,15 @@ void VaderBreathingInstall(void)
 #define ADDR_LOW_HIGH_JUMP    0x0048FC1C
 #define ADDR_FULL_JUMP_HEIGHT 0x0075AC30
 
-int HighJumpReady(void)
-{
-    return SITE_HOLDS(ADDR_LOW_HIGH_JUMP, 0xD9, 0x05, 0xE4, 0x18, 0x75, 0x00);
-}
+static const PatchEntry k_high_jump_patches[] = {
+    { SITE(ADDR_LOW_HIGH_JUMP), READS(0xD9, 0x05, 0x007518E4), READ_FROM((const void *)ADDR_FULL_JUMP_HEIGHT) },
+};
 
-void HighJumpInstall(void)
-{
-    PatchGroup group = { .name = "full high jump" };
-
-    if (!g_settings.full_high_jump)
-        return;
-    PatchVariable(&group, ADDR_LOW_HIGH_JUMP, (const void *)ADDR_FULL_JUMP_HEIGHT);
-    FinishPatches(&group);
-}
+const Feature k_high_jump_feature = {
+    .name = "full high jump",
+    .setting = &g_settings.full_high_jump,
+    PATCHES(k_high_jump_patches),
+};
 
 /* ===== Speed blur ===== */
 
@@ -151,16 +231,13 @@ static void RestoreBlurSetting(void)
     fclose(config);
 }
 
-int SpeedBlurReady(void)
-{
-    return SITE_HOLDS(ADDR_FORCE_BLUR, 0x6A, 0x01, 0xB9, 0x70, 0x60, 0x82, 0x00, 0xE8, 0xA1, 0xEF, 0xFF, 0xFF);
-}
+static const PatchEntry k_speed_blur_patches[] = {
+    { SITE(ADDR_FORCE_BLUR), HOLDS(0x6A, 0x01, 0xB9, 0x70, 0x60, 0x82, 0x00, 0xE8, 0xA1, 0xEF, 0xFF, 0xFF),
+      NOPS_OVER(FORCE_BLUR_SIZE) },
+};
 
-void SpeedBlurInstall(void)
-{
-    PatchGroup group = { .name = "speed blur setting" };
-
-    PatchNops(&group, ADDR_FORCE_BLUR, FORCE_BLUR_SIZE);
-    RestoreBlurSetting();
-    FinishPatches(&group);
-}
+const Feature k_speed_blur_feature = {
+    .name = "speed blur setting",
+    PATCHES(k_speed_blur_patches),
+    .finish = RestoreBlurSetting,
+};

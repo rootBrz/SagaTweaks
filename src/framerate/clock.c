@@ -98,20 +98,15 @@ static void __cdecl TickScripts(float ticks)
     CDECL_FN(void, ADDR_SCRIPT_TICK, float)((float)g_ticks * ticks);
 }
 
-int ClocksReady(void)
-{
-    return SITE_HOLDS(ADDR_CLOCK_UPDATE, 0x8B, 0x4C, 0x24, 0x04, 0xD9, 0x01) &&
-           IsCallTo(ADDR_SCRIPT_TICK_CALL, ADDR_SCRIPT_TICK);
-}
+static const PatchEntry k_clocks_patches[] = {
+    { SITE(ADDR_CLOCK_UPDATE), HOLDS(0x8B, 0x4C, 0x24, 0x04, 0xD9, 0x01), JUMP_OVER(UpdateClock, CLOCK_UPDATE_HEAD) },
+    { SITE(ADDR_SCRIPT_TICK_CALL), CALLS(ADDR_SCRIPT_TICK), CALL_TO(TickScripts) },
+};
 
-void ClocksInstall(void)
-{
-    PatchGroup group = { .name = "frame counters and effect scripts at 60 Hz" };
-
-    PatchJump(&group, ADDR_CLOCK_UPDATE, UpdateClock, CLOCK_UPDATE_HEAD);
-    PatchCall(&group, ADDR_SCRIPT_TICK_CALL, TickScripts);
-    FinishPatches(&group);
-}
+const Feature k_clocks_feature = {
+    .name = "frame counters and effect scripts at 60 Hz",
+    PATCHES(k_clocks_patches),
+};
 
 /* ===== Logic ===== */
 

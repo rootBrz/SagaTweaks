@@ -112,27 +112,19 @@ static int __cdecl UpdatePauseMenu(Menu *menu)
     return g_stock_pause_update(menu);
 }
 
-int MainMenuReady(void)
-{
-    int i;
+static const PatchEntry k_main_menu_patches[] = {
+    { SITE(ADDR_MAIN_UPDATE), HOLDS(0x51, 0xA1, 0x94, 0x64, 0x82, 0x00),
+      DETOUR(UpdateMainMenu, MAIN_UPDATE_HEAD, &g_stock_main_update) },
+    { SITE(ADDR_PAUSE_UPDATE), HOLDS(0xA1, 0x94, 0x64, 0x82, 0x00),
+      DETOUR(UpdatePauseMenu, PAUSE_UPDATE_HEAD, &g_stock_pause_update) },
+    { SITE(ADDR_MAIN_QUIT_CALL), CALLS_ANYTHING, CALL_TO(DrawMainQuitRow) },
+    { SITES(k_pause_quit_calls), CALLS_ANYTHING, CALL_TO(DrawPauseQuitRow) },
+};
 
-    for (i = 0; i < COUNT(k_pause_quit_calls); i++)
-        if (!IsCall(k_pause_quit_calls[i]))
-            return 0;
-    return IsCall(ADDR_MAIN_QUIT_CALL) && SITE_HOLDS(ADDR_MAIN_UPDATE, 0x51, 0xA1, 0x94, 0x64, 0x82, 0x00) &&
-           SITE_HOLDS(ADDR_PAUSE_UPDATE, 0xA1, 0x94, 0x64, 0x82, 0x00);
-}
-
-void MainMenuInstall(void)
-{
-    PatchGroup group = { .name = "Tweaks and Mods rows" };
-
-    HookFunction(&group, ADDR_MAIN_UPDATE, UpdateMainMenu, MAIN_UPDATE_HEAD, &g_stock_main_update);
-    HookFunction(&group, ADDR_PAUSE_UPDATE, UpdatePauseMenu, PAUSE_UPDATE_HEAD, &g_stock_pause_update);
-    PatchCall(&group, ADDR_MAIN_QUIT_CALL, DrawMainQuitRow);
-    PatchCalls(&group, k_pause_quit_calls, COUNT(k_pause_quit_calls), DrawPauseQuitRow);
-    FinishPatches(&group);
-}
+const Feature k_main_menu_feature = {
+    .name = "Tweaks and Mods rows",
+    PATCHES(k_main_menu_patches),
+};
 
 /* ===== Options page ===== */
 
@@ -194,26 +186,18 @@ static int __cdecl UpdateOptionsPage(Menu *menu)
     return 0;
 }
 
-int OptionsPageReady(void)
-{
-    int i;
+static const PatchEntry k_options_page_patches[] = {
+    { SITE(ADDR_OPTIONS_UPDATE), HOLDS(0x51, 0x68, 0x6C, 0x65, 0x87, 0x00),
+      DETOUR(UpdateOptionsPage, OPTIONS_UPDATE_HEAD, &g_stock_options_update) },
+    { SITE(ADDR_BACK_ROW_CALL), CALLS_ANYTHING, CALL_TO(DrawAddedAndBackRow) },
+    { SITES(k_main_menu_row_calls), CALLS_ANYTHING, CALL_TO(HideMainMenuRow) },
+    { SITES(k_pause_menu_row_calls), CALLS_ANYTHING, CALL_TO(HidePauseMenuRow) },
+};
 
-    for (i = 0; i < COUNT(k_main_menu_row_calls); i++)
-        if (!IsCall(k_main_menu_row_calls[i]) || !IsCall(k_pause_menu_row_calls[i]))
-            return 0;
-    return IsCall(ADDR_BACK_ROW_CALL) && SITE_HOLDS(ADDR_OPTIONS_UPDATE, 0x51, 0x68, 0x6C, 0x65, 0x87, 0x00);
-}
-
-void OptionsPageInstall(void)
-{
-    PatchGroup group = { .name = "Options page" };
-
-    HookFunction(&group, ADDR_OPTIONS_UPDATE, UpdateOptionsPage, OPTIONS_UPDATE_HEAD, &g_stock_options_update);
-    PatchCall(&group, ADDR_BACK_ROW_CALL, DrawAddedAndBackRow);
-    PatchCalls(&group, k_main_menu_row_calls, COUNT(k_main_menu_row_calls), HideMainMenuRow);
-    PatchCalls(&group, k_pause_menu_row_calls, COUNT(k_pause_menu_row_calls), HidePauseMenuRow);
-    FinishPatches(&group);
-}
+const Feature k_options_page_feature = {
+    .name = "Options page",
+    PATCHES(k_options_page_patches),
+};
 
 /* ===== Effects page ===== */
 
@@ -245,16 +229,13 @@ static int __cdecl UpdateEffectsPage(Menu *menu)
     return 0;
 }
 
-int EffectsPageReady(void)
-{
-    return IsCall(ADDR_FSAA_ROW_CALL) && SITE_HOLDS(ADDR_EFFECTS_UPDATE, 0x57, 0x8B, 0x7C, 0x24, 0x08);
-}
+static const PatchEntry k_effects_page_patches[] = {
+    { SITE(ADDR_FSAA_ROW_CALL), CALLS_ANYTHING, CALL_TO(DrawOcclusionRow) },
+    { SITE(ADDR_EFFECTS_UPDATE), HOLDS(0x57, 0x8B, 0x7C, 0x24, 0x08),
+      DETOUR(UpdateEffectsPage, EFFECTS_UPDATE_HEAD, &g_stock_effects_update) },
+};
 
-void EffectsPageInstall(void)
-{
-    PatchGroup group = { .name = "Effects Settings page" };
-
-    PatchCall(&group, ADDR_FSAA_ROW_CALL, DrawOcclusionRow);
-    HookFunction(&group, ADDR_EFFECTS_UPDATE, UpdateEffectsPage, EFFECTS_UPDATE_HEAD, &g_stock_effects_update);
-    FinishPatches(&group);
-}
+const Feature k_effects_page_feature = {
+    .name = "Effects Settings page",
+    PATCHES(k_effects_page_patches),
+};

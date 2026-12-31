@@ -223,8 +223,8 @@ static void __cdecl FrameHook(Area *area, int *out)
 
 static int IsReady(void)
 {
-    return GetModuleHandleA("d3dx9_35.dll") && game_shader_manager && CompilerReady() && OverridesReady() &&
-           IsCallTo(ADDR_FRAME_CALL, ADDR_FRAME);
+    return GetModuleHandleA("d3dx9_35.dll") && game_shader_manager && FeatureReady(&k_shader_compiler_feature) &&
+           FeatureReady(&k_overrides_feature) && IsCallTo(ADDR_FRAME_CALL, ADDR_FRAME);
 }
 
 static DWORD WINAPI PatchGame(LPVOID unused)
@@ -240,8 +240,8 @@ static DWORD WINAPI PatchGame(LPVOID unused)
         }
         Sleep(1);
     }
-    OverridesInstall();
-    CompilerInstall();
+    InstallFeature(&k_overrides_feature);
+    InstallFeature(&k_shader_compiler_feature);
     PreloadShaders();
     PatchCall(&group, ADDR_FRAME_CALL, FrameHook);
     FinishPatches(&group);

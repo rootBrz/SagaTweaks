@@ -2,7 +2,7 @@
 
 ## Build
 
-Needs `i686-w64-mingw32-gcc` and `i686-w64-mingw32-g++`.
+Needs `i686-w64-mingw32-gcc`.
 
 ```
 make         # build/SagaTweaks.asi
@@ -13,8 +13,7 @@ make dist    # build/SagaTweaks.7z
 
 ## Source layout
 
-`src/main.c` lists the features. Each one has `<Name>Ready()` (are the game's own bytes at the patch sites?) and
-`<Name>Install()`; some also have a `<Name>Frame()`. Settings are read in `src/settings.c`; a new one also
+`src/main.c` lists the features. Each one is a `Feature` with a table of its patches; some also have a `<Name>Frame()`. Settings are read in `src/settings.c`; a new one also
 needs a line in `src/settings_file.c`, which writes it to the ini.
 
 | Directory | Topic |
@@ -26,7 +25,7 @@ needs a line in `src/settings_file.c`, which writes it to the ini.
 | `input/`, `prompts/`, `menus/` | device switching and joining, button glyphs, menu pages |
 | `areas/` | area pool, preloading, grass and emitter tables |
 | `features/` | logo and cutscene skip, saved extras, small game bugs |
-| `shaders/`, `mods/`, `freeze/` | shader cache, loose files, WMI and DirectInput caches |
+| `shaders/`, `mods/`, `freeze/` | shader cache, loose files, controller lists |
 | `probes/` | debug logging and the profiler |
 
 Every directory has one header with its name, such as `framerate/framerate.h`.
@@ -38,9 +37,21 @@ Why a patch exists is in [PATCHES.md](PATCHES.md).
 
 `Log("text %d\n", value)` works like `printf`: the line break is part of the format, and every line is flushed.
 
-Patches go through a `PatchGroup` (`src/support/patch.h`), which remembers what was written where. If a site does not hold the
-game's bytes at start, the log names the site and, if it jumps into another DLL, that DLL; then nothing is patched. When the first
-level runs, `CheckPatches()` compares every site again and names the ones that something else has replaced. It only logs.
+A patch is one line in its feature's table (`src/support/patch.h`): where, what the game has there, what goes in its place.
+
+```c
+static const PatchEntry k_dead_zone_bar_patches[] = {
+    { SITE(ADDR_DRAW_BAR_CALL), CALLS(ADDR_DRAW_BAR), CALL_TO(DrawFittedBar) },
+    { SITE(ADDR_DRAW_LINES), HOLDS(0xD9, 0xEE, 0xD9, 0x5C, 0x24, 0x1C), JUMP_OVER(DrawBarLinesStub, DRAW_LINES_HEAD) },
+};
+```
+
+Shared code checks every site, writes the patches and logs the outcome. A feature or entry whose `.setting` is 0 is neither
+checked nor written. `.prepare` runs before the patches and can call them off, `.finish` runs after them. The grass and emitter
+tables move while the game runs, to addresses worked out then, so they use a `PatchGroup` directly.
+
+If a site does not hold the game's bytes at start, the log names the site and, if it jumps into another DLL, that DLL; then
+nothing is patched. When the first level runs, `CheckPatches()` compares every site again and names the ones that something else has replaced. It only logs.
 
 ## Releasing
 

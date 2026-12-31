@@ -254,19 +254,16 @@ static int __cdecl ProbeStepAnimations(int list, float step)
 }
 
 /* ProbeAnim=1: per animation list and second, its calls and the sum of its steps (60 is right at any frame rate). */
-void AnimationProbeInstall(void)
-{
-    PatchGroup group = { .name = "animation probe" };
+static const PatchEntry k_animation_probe_patches[] = {
+    { SITE(ADDR_STEP_ANIMATIONS), HOLDS(0x83, 0xEC, 0x24, 0x8B, 0x4C, 0x24, 0x28),
+      DETOUR(ProbeStepAnimations, STEP_ANIMATIONS_HEAD, &g_step_animations) },
+};
 
-    if (!g_settings.probe_animations)
-        return;
-    if (!SITE_HOLDS(ADDR_STEP_ANIMATIONS, 0x83, 0xEC, 0x24, 0x8B, 0x4C, 0x24, 0x28)) {
-        LogChangedSite(group.name);
-        return;
-    }
-    HookFunction(&group, ADDR_STEP_ANIMATIONS, ProbeStepAnimations, STEP_ANIMATIONS_HEAD, &g_step_animations);
-    FinishPatches(&group);
-}
+const Feature k_animation_probe_feature = {
+    .name = "animation probe",
+    .setting = &g_settings.probe_animations,
+    PATCHES(k_animation_probe_patches),
+};
 
 /* ===== Sweep ===== */
 
@@ -334,16 +331,13 @@ static void __cdecl ProbeSweep(float *position, float *movement, uint8_t *flags,
 }
 
 /* ProbeSweep=1: every contact of player 1 that is not flat ground. */
-void SweepProbeInstall(void)
-{
-    PatchGroup group = { .name = "sweep probe" };
+static const PatchEntry k_sweep_probe_patches[] = {
+    { SITE(ADDR_SWEEP), HOLDS(0x8B, 0x15, 0x68, 0xFC, 0x92, 0x02, 0x83, 0xEC, 0x14),
+      DETOUR(ProbeSweep, SWEEP_HEAD, &g_sweep) },
+};
 
-    if (!g_settings.probe_sweep)
-        return;
-    if (!SITE_HOLDS(ADDR_SWEEP, 0x8B, 0x15, 0x68, 0xFC, 0x92, 0x02, 0x83, 0xEC, 0x14)) {
-        LogChangedSite(group.name);
-        return;
-    }
-    HookFunction(&group, ADDR_SWEEP, ProbeSweep, SWEEP_HEAD, &g_sweep);
-    FinishPatches(&group);
-}
+const Feature k_sweep_probe_feature = {
+    .name = "sweep probe",
+    .setting = &g_settings.probe_sweep,
+    PATCHES(k_sweep_probe_patches),
+};

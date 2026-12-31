@@ -67,10 +67,6 @@ typedef struct Settings {
     int probe_draw_radius;
 } Settings;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 extern Settings g_settings;
 
 void LoadSettings(const char *ini_path);
@@ -81,7 +77,3 @@ void SaveSetting(const char *key, int value);
 int SaveSettingText(const char *key, const char *text);
 /* Adds the options the ini does not have yet. */
 void CompleteSettingsFile(const char *path);
-
-#ifdef __cplusplus
-}
-#endif

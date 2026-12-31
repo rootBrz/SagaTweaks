@@ -105,24 +105,19 @@ void SetRenderScale(double scale)
     ApplyWindowMode();
 }
 
-int RenderScaleReady(void)
-{
-    return SITE_HOLDS(ADDR_SIZE_COPY, 0x8B, 0x08, 0x89, 0x8E, 0x38, 0x01, 0x00, 0x00, 0x8B, 0x50, 0x04, 0x89, 0x96,
-                      0x3C, 0x01, 0x00, 0x00) &&
-           IsCallTo(ADDR_FIND_MODE_CALL, ADDR_FIND_MODE) && IsCallTo(ADDR_SAVE_WIDTH_CALL, ADDR_SAVE_WIDTH) &&
-           IsCallTo(ADDR_SAVE_HEIGHT_CALL, ADDR_SAVE_HEIGHT);
-}
+static const PatchEntry k_render_scale_patches[] = {
+    { SITE(ADDR_SIZE_COPY), HOLDS(0x8B, 0x08, 0x89, 0x8E, 0x38, 0x01, 0x00, 0x00, 0x8B, 0x50, 0x04, 0x89, 0x96, 0x3C,
+            0x01, 0x00, 0x00),
+      JUMP_OVER(CopyBackbufferSize, SIZE_COPY_SIZE) },
+    { SITE(ADDR_FIND_MODE_CALL), CALLS(ADDR_FIND_MODE), CALL_TO(FindMode) },
+    { SITE(ADDR_SAVE_WIDTH_CALL), CALLS(ADDR_SAVE_WIDTH), CALL_TO(SaveWidth) },
+    { SITE(ADDR_SAVE_HEIGHT_CALL), CALLS(ADDR_SAVE_HEIGHT), CALL_TO(SaveHeight) },
+};
 
-void RenderScaleInstall(void)
-{
-    PatchGroup group = { .name = "render scale" };
-
-    PatchJump(&group, ADDR_SIZE_COPY, CopyBackbufferSize, SIZE_COPY_SIZE);
-    PatchCall(&group, ADDR_FIND_MODE_CALL, FindMode);
-    PatchCall(&group, ADDR_SAVE_WIDTH_CALL, SaveWidth);
-    PatchCall(&group, ADDR_SAVE_HEIGHT_CALL, SaveHeight);
-    FinishPatches(&group);
-}
+const Feature k_render_scale_feature = {
+    .name = "render scale",
+    PATCHES(k_render_scale_patches),
+};
 
 /* ===== Effects quality ===== */
 
@@ -151,34 +146,33 @@ ASM_STUB(LoadShadowDistance,
     "ret\n"
 );
 
-static int Holds(uintptr_t address, uint32_t value)
-{
-    return SiteHolds(address, &value, sizeof value);
-}
+static uint32_t g_screen_copy_limit;
+static uint32_t g_shadow_map_width;
+static uint32_t g_shadow_map_height;
 
-int EffectsQualityReady(void)
+static int ScaleEffects(void)
 {
-    int i;
-
-    for (i = 0; i < COUNT(k_screen_copy_limits); i++)
-        if (!Holds(k_screen_copy_limits[i], SCREEN_COPY_LIMIT))
-            return 0;
-    return Holds(ADDR_SHADOW_MAP_WIDTH, SHADOW_MAP_WIDTH) && Holds(ADDR_SHADOW_MAP_HEIGHT, SHADOW_MAP_HEIGHT) &&
-           SITE_HOLDS(ADDR_LOAD_SHADOW_DISTANCE, 0x8B, 0x82, 0x10, 0x51, 0x00, 0x00, 0xD9, 0x40, 0x20);
-}
-
-void EffectsQualityInstall(void)
-{
-    PatchGroup group = { .name = "effects quality" };
     uint32_t quality = (uint32_t)g_settings.effects_quality;
-    int i;
 
-    if (quality == 1)
-        return;
-    for (i = 0; i < COUNT(k_screen_copy_limits); i++)
-        PatchValue(&group, k_screen_copy_limits[i], SCREEN_COPY_LIMIT * quality);
-    PatchValue(&group, ADDR_SHADOW_MAP_WIDTH, SHADOW_MAP_WIDTH * quality);
-    PatchValue(&group, ADDR_SHADOW_MAP_HEIGHT, SHADOW_MAP_HEIGHT * quality);
-    PatchCallPadded(&group, ADDR_LOAD_SHADOW_DISTANCE, LoadShadowDistance, LOAD_SHADOW_DISTANCE_SIZE);
-    FinishPatches(&group);
+    g_screen_copy_limit = SCREEN_COPY_LIMIT * quality;
+    g_shadow_map_width = SHADOW_MAP_WIDTH * quality;
+    g_shadow_map_height = SHADOW_MAP_HEIGHT * quality;
+    return quality != 1;
 }
+
+static const PatchEntry k_effects_quality_patches[] = {
+    { SITES(k_screen_copy_limits), HOLDS_VALUE(SCREEN_COPY_LIMIT),
+      DATA(&g_screen_copy_limit, sizeof g_screen_copy_limit) },
+    { SITE(ADDR_SHADOW_MAP_WIDTH), HOLDS_VALUE(SHADOW_MAP_WIDTH),
+      DATA(&g_shadow_map_width, sizeof g_shadow_map_width) },
+    { SITE(ADDR_SHADOW_MAP_HEIGHT), HOLDS_VALUE(SHADOW_MAP_HEIGHT),
+      DATA(&g_shadow_map_height, sizeof g_shadow_map_height) },
+    { SITE(ADDR_LOAD_SHADOW_DISTANCE), HOLDS(0x8B, 0x82, 0x10, 0x51, 0x00, 0x00, 0xD9, 0x40, 0x20),
+      CALL_OVER(LoadShadowDistance, LOAD_SHADOW_DISTANCE_SIZE) },
+};
+
+const Feature k_effects_quality_feature = {
+    .name = "effects quality",
+    PATCHES(k_effects_quality_patches),
+    .prepare = ScaleEffects,
+};

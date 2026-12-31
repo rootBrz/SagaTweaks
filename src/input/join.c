@@ -105,18 +105,14 @@ static int __cdecl DetectJoin(int skip_devices, int kinds, int *type, int *code,
     return device;
 }
 
-int JoinReady(void)
-{
-    return IsCall(ADDR_JOIN_SCAN_CALL);
-}
+static const PatchEntry k_joining_patches[] = {
+    { SITE(ADDR_JOIN_SCAN_CALL), CALLS_ANYTHING, CALL_TO(DetectJoin) },
+};
 
-void JoinInstall(void)
-{
-    PatchGroup group = { .name = "joining with Start" };
-
-    PatchCall(&group, ADDR_JOIN_SCAN_CALL, DetectJoin);
-    FinishPatches(&group);
-}
+const Feature k_joining_feature = {
+    .name = "joining with Start",
+    PATCHES(k_joining_patches),
+};
 
 /* ===== Join text ===== */
 

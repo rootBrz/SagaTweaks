@@ -47,15 +47,11 @@ void ExtrasFrame(const Area *area)
         RestoreExtras();
 }
 
-int ExtrasReady(void)
-{
-    return IsCallTo(ADDR_MENU_TOGGLE, ADDR_SET_EXTRA);
-}
+static const PatchEntry k_extras_patches[] = {
+    { SITE(ADDR_MENU_TOGGLE), CALLS(ADDR_SET_EXTRA), CALL_TO(ToggleExtra) },
+};
 
-void ExtrasInstall(void)
-{
-    PatchGroup group = { .name = "extras" };
-
-    PatchCall(&group, ADDR_MENU_TOGGLE, ToggleExtra);
-    FinishPatches(&group);
-}
+const Feature k_extras_feature = {
+    .name = "extras",
+    PATCHES(k_extras_patches),
+};

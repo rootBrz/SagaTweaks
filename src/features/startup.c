@@ -17,20 +17,16 @@
 #define TITLE_ANIMATION_END 4.0f
 #define FRAMES_TO_SETTLE 2
 
-int StartupReady(void)
-{
-    return SITE_HOLDS(ADDR_SHOW_LOGOS_BRANCH, 0x0F, 0x84, 0x52, 0x07, 0x00, 0x00);
-}
+static const PatchEntry k_logo_skip_patches[] = {
+    { SITE(ADDR_SHOW_LOGOS_BRANCH), HOLDS(0x0F, 0x84, 0x52, 0x07, 0x00, 0x00),
+      JUMP_OVER((const void *)ADDR_AFTER_LOGOS, SHOW_LOGOS_BRANCH_SIZE) },
+};
 
-void StartupInstall(void)
-{
-    PatchGroup group = { .name = "logo skip" };
-
-    if (!g_settings.skip_logos)
-        return;
-    PatchJump(&group, ADDR_SHOW_LOGOS_BRANCH, (const void *)ADDR_AFTER_LOGOS, SHOW_LOGOS_BRANCH_SIZE);
-    FinishPatches(&group);
-}
+const Feature k_logo_skip_feature = {
+    .name = "logo skip",
+    .setting = &g_settings.skip_logos,
+    PATCHES(k_logo_skip_patches),
+};
 
 /* What the title screen does on a button press, without its animation. */
 static void OpenMainMenu(void)

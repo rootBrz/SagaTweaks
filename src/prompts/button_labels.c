@@ -279,15 +279,12 @@ void ButtonLabelsFrame(void)
     AddGlyphs();
 }
 
-int ButtonLabelsReady(void)
-{
-    return SITE_HOLDS(ADDR_BUILD_LABEL, 0x83, 0xEC, 0x2C, 0xA1, 0x70, 0x95, 0x82, 0x00);
-}
+static const PatchEntry k_button_labels_patches[] = {
+    { SITE(ADDR_BUILD_LABEL), HOLDS(0x83, 0xEC, 0x2C, 0xA1, 0x70, 0x95, 0x82, 0x00),
+      JUMP_OVER(BuildLabelStub, BUILD_LABEL_HEAD) },
+};
 
-void ButtonLabelsInstall(void)
-{
-    PatchGroup group = { .name = "button labels" };
-
-    PatchJump(&group, ADDR_BUILD_LABEL, BuildLabelStub, BUILD_LABEL_HEAD);
-    FinishPatches(&group);
-}
+const Feature k_button_labels_feature = {
+    .name = "button labels",
+    PATCHES(k_button_labels_patches),
+};

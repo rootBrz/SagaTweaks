@@ -84,30 +84,20 @@ ASM_STUB(CompareReleaseTime,
     "ret\n"
 );
 
-int CountersReady(void)
-{
-    return SITE_HOLDS(ADDR_COUNT_DOWN, 0x84, 0xC0, 0x74, 0x22, 0x2C, 0x01, 0xDD, 0xD8) &&
-           SITE_HOLDS(ADDR_MOVE_MINUS_10, 0xB9, 0xF6, 0xFF, 0xFF, 0xFF) &&
-           SITE_HOLDS(ADDR_MOVE_MINUS_20, 0xB9, 0xEC, 0xFF, 0xFF, 0xFF) &&
-           SITE_HOLDS(ADDR_MOVE_PLUS_10, 0x80, 0x87, 0xB4, 0x07, 0x00, 0x00, 0x0A) &&
-           SITE_HOLDS(ADDR_BUTTON_RELEASE, 0xD9, 0xEE, 0xD8, 0x5E, 0x40) &&
-           ReadsVariable(ADDR_LOAD_OVERLAY_STEP, 0xDC, 0x25, ADDR_OVERLAY_STEP);
-}
+static const PatchEntry k_counters_patches[] = {
+    { SITE(ADDR_COUNT_DOWN), HOLDS(0x84, 0xC0, 0x74, 0x22, 0x2C, 0x01, 0xDD, 0xD8), JUMP_OVER(CountDown, 8) },
+    { SITE(ADDR_MOVE_MINUS_10), HOLDS(0xB9, 0xF6, 0xFF, 0xFF, 0xFF), CALL_TO(MoveMinus10) },
+    { SITE(ADDR_MOVE_MINUS_20), HOLDS(0xB9, 0xEC, 0xFF, 0xFF, 0xFF), CALL_TO(MoveMinus20) },
+    { SITE(ADDR_MOVE_PLUS_10), HOLDS(0x80, 0x87, 0xB4, 0x07, 0x00, 0x00, 0x0A), CALL_OVER(MovePlus10, 7) },
+    { SITE(ADDR_BUTTON_RELEASE), HOLDS(0xD9, 0xEE, 0xD8, 0x5E, 0x40), CALL_TO(CompareReleaseTime) },
+    { SITE(ADDR_LOAD_OVERLAY_STEP), READS(0xDC, 0x25, ADDR_OVERLAY_STEP), READ_FROM(&g_overlay_step) },
+};
 
-void CountersInstall(void)
-{
-    PatchGroup group = { .name = "per-call counters and floor button timing" };
-
-    if (!g_settings.fix_gameplay)
-        return;
-    PatchJump(&group, ADDR_COUNT_DOWN, CountDown, 8);
-    PatchCallPadded(&group, ADDR_MOVE_MINUS_10, MoveMinus10, 5);
-    PatchCallPadded(&group, ADDR_MOVE_MINUS_20, MoveMinus20, 5);
-    PatchCallPadded(&group, ADDR_MOVE_PLUS_10, MovePlus10, 7);
-    PatchCallPadded(&group, ADDR_BUTTON_RELEASE, CompareReleaseTime, 5);
-    PatchVariable(&group, ADDR_LOAD_OVERLAY_STEP, &g_overlay_step);
-    FinishPatches(&group);
-}
+const Feature k_counters_feature = {
+    .name = "per-call counters and floor button timing",
+    .setting = &g_settings.fix_gameplay,
+    PATCHES(k_counters_patches),
+};
 
 /* ===== Hatch ===== */
 
@@ -151,21 +141,16 @@ static float __cdecl CrawlFloor(int object, float *position, float range, int ma
     return floor;
 }
 
-int HatchReady(void)
-{
-    return IsCallTo(ADDR_CRAWL_PULL_CALL, ADDR_APPROACH_POINT) && IsCallTo(ADDR_CRAWL_FLOOR_CALL, ADDR_FLOOR_HEIGHT);
-}
+static const PatchEntry k_hatch_crawl_patches[] = {
+    { SITE(ADDR_CRAWL_PULL_CALL), CALLS(ADDR_APPROACH_POINT), CALL_TO(PullToPath) },
+    { SITE(ADDR_CRAWL_FLOOR_CALL), CALLS(ADDR_FLOOR_HEIGHT), CALL_TO(CrawlFloor) },
+};
 
-void HatchInstall(void)
-{
-    PatchGroup group = { .name = "hatch crawl" };
-
-    if (!g_settings.fix_gameplay)
-        return;
-    PatchCall(&group, ADDR_CRAWL_PULL_CALL, PullToPath);
-    PatchCall(&group, ADDR_CRAWL_FLOOR_CALL, CrawlFloor);
-    FinishPatches(&group);
-}
+const Feature k_hatch_crawl_feature = {
+    .name = "hatch crawl",
+    .setting = &g_settings.fix_gameplay,
+    PATCHES(k_hatch_crawl_patches),
+};
 
 /* ===== Rolls ===== */
 
@@ -201,19 +186,13 @@ static void *__cdecl ShakeOnTicks(int animated, float *offset)
     return result;
 }
 
-int RollsReady(void)
-{
-    return AreCallsTo(k_random_calls, COUNT(k_random_calls), ADDR_RANDOM) &&
-           AreCallsTo(k_shake_calls, COUNT(k_shake_calls), ADDR_MOVE_ANIMATED);
-}
+static const PatchEntry k_rolls_patches[] = {
+    { SITES(k_random_calls), CALLS(ADDR_RANDOM), CALL_TO(RandomOnTick) },
+    { SITES(k_shake_calls), CALLS(ADDR_MOVE_ANIMATED), CALL_TO(ShakeOnTicks) },
+};
 
-void RollsInstall(void)
-{
-    PatchGroup group = { .name = "random events and shaking at 60 Hz" };
-
-    if (!g_settings.fix_gameplay)
-        return;
-    PatchCalls(&group, k_random_calls, COUNT(k_random_calls), RandomOnTick);
-    PatchCalls(&group, k_shake_calls, COUNT(k_shake_calls), ShakeOnTicks);
-    FinishPatches(&group);
-}
+const Feature k_rolls_feature = {
+    .name = "random events and shaking at 60 Hz",
+    .setting = &g_settings.fix_gameplay,
+    PATCHES(k_rolls_patches),
+};

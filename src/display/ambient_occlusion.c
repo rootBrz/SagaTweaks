@@ -482,19 +482,14 @@ static void THISCALL ReleaseTargets(GraphicsDevice *device)
     THISCALL_FN(void, ADDR_RELEASE_TARGETS, GraphicsDevice *)(device);
 }
 
-int AmbientOcclusionReady(void)
-{
-    return IsCallTo(ADDR_END_MAIN_VIEW, ADDR_END_VIEW) && IsCallTo(ADDR_DRAW_VIEW_CALL, ADDR_DRAW_VIEW) &&
-           IsCallTo(ADDR_DRAW_PART_CALL, ADDR_DRAW_PART) && IsCallTo(ADDR_RELEASE_TARGETS_CALL, ADDR_RELEASE_TARGETS);
-}
+static const PatchEntry k_ambient_occlusion_patches[] = {
+    { SITE(ADDR_END_MAIN_VIEW), CALLS(ADDR_END_VIEW), CALL_TO(EndMainView) },
+    { SITE(ADDR_DRAW_VIEW_CALL), CALLS(ADDR_DRAW_VIEW), CALL_TO(DrawView) },
+    { SITE(ADDR_DRAW_PART_CALL), CALLS(ADDR_DRAW_PART), CALL_TO(DrawPart) },
+    { SITE(ADDR_RELEASE_TARGETS_CALL), CALLS(ADDR_RELEASE_TARGETS), CALL_TO(ReleaseTargets) },
+};
 
-void AmbientOcclusionInstall(void)
-{
-    PatchGroup group = { .name = "ambient occlusion" };
-
-    PatchCall(&group, ADDR_END_MAIN_VIEW, EndMainView);
-    PatchCall(&group, ADDR_DRAW_VIEW_CALL, DrawView);
-    PatchCall(&group, ADDR_DRAW_PART_CALL, DrawPart);
-    PatchCall(&group, ADDR_RELEASE_TARGETS_CALL, ReleaseTargets);
-    FinishPatches(&group);
-}
+const Feature k_ambient_occlusion_feature = {
+    .name = "ambient occlusion",
+    PATCHES(k_ambient_occlusion_patches),
+};

@@ -19,61 +19,6 @@
 
 #define DECRYPTION_TRIES 120000 /* about 2 minutes, one per millisecond */
 
-typedef struct Feature {
-    const char *name;
-    int (*is_ready)(void); /* the game's code is decrypted and stock */
-    void (*install)(void);
-} Feature;
-
-static const Feature k_features[] = {
-    { "mod file overrides", OverridesReady, OverridesInstall },
-    { "logo skip", StartupReady, StartupInstall },
-    { "frame limiter", LimiterReady, LimiterInstall },
-    { "refresh rate", RefreshRateReady, RefreshRateInstall },
-    { "clocks", ClocksReady, ClocksInstall },
-    { "foliage", FoliageReady, FoliageInstall },
-    { "collision", CollisionReady, CollisionInstall },
-    { "damping", DampingReady, DampingInstall },
-    { "smoothing", SmoothingReady, SmoothingInstall },
-    { "rounding", RoundingReady, RoundingInstall },
-    { "pushes", PushesReady, PushesInstall },
-    { "counters", CountersReady, CountersInstall },
-    { "rolls", RollsReady, RollsInstall },
-    { "trails", TrailsReady, TrailsInstall },
-    { "particles", ParticlesReady, ParticlesInstall },
-    { "hatch crawl", HatchReady, HatchInstall },
-    { "window mode", WindowReady, WindowInstall },
-    { "VSync", VsyncReady, VsyncInstall },
-    { "aspect ratio", AspectReady, AspectInstall },
-    { "HUD position", AspectHudReady, AspectHudInstall },
-    { "text shape", AspectTextReady, AspectTextInstall },
-    { "flying studs", FlyingStudsReady, FlyingStudsInstall },
-    { "dead zone bar", DeadZoneBarReady, DeadZoneBarInstall },
-    { "render scale", RenderScaleReady, RenderScaleInstall },
-    { "title camera", TitleCameraReady, TitleCameraInstall },
-    { "effects quality", EffectsQualityReady, EffectsQualityInstall },
-    { "ambient occlusion", AmbientOcclusionReady, AmbientOcclusionInstall },
-    { "device hooks", DeviceHooksReady, DeviceHooksInstall },
-    { "Tweaks and Mods pages", CustomPageReady, CustomPageInstall },
-    { "Video Settings page", VideoPageReady, VideoPageInstall },
-    { "Effects Settings page", EffectsPageReady, EffectsPageInstall },
-    { "Options page", OptionsPageReady, OptionsPageInstall },
-    { "main and pause menu", MainMenuReady, MainMenuInstall },
-    { "gamepad layouts", PadLayoutReady, PadLayoutInstall },
-    { "input hot-switch", HotSwitchReady, NULL },
-    { "players", PlayersReady, PlayersInstall },
-    { "joining", JoinReady, JoinInstall },
-    { "button labels", ButtonLabelsReady, ButtonLabelsInstall },
-    { "extras", ExtrasReady, ExtrasInstall },
-    { "speed blur", SpeedBlurReady, SpeedBlurInstall },
-    { "Jawa sound", JawaSoundReady, JawaSoundInstall },
-    { "Vader breathing", VaderBreathingReady, VaderBreathingInstall },
-    { "high jump", HighJumpReady, HighJumpInstall },
-    { "shader compiler", CompilerReady, CompilerInstall },
-    { "area preload", PreloadReady, PreloadInstall },
-    { "profiler", ProfileHooksReady, ProfileHooksInstall }, /* over the two above */
-};
-
 /* --- Every frame --- */
 
 static void RescanChangedDevices(void)
@@ -130,14 +75,76 @@ static void __cdecl FrameHook(Area *area, int *out)
 
 /* --- Installation --- */
 
+static const PatchEntry k_frame_hook_patches[] = {
+    { SITE(ADDR_FRAME_CALL), CALLS(ADDR_FRAME), CALL_TO(FrameHook) },
+};
+
+static const Feature k_frame_hook_feature = {
+    .name = "frame hook",
+    PATCHES(k_frame_hook_patches),
+};
+
+static const Feature *const k_features[] = {
+    &k_device_freezes_feature,
+    &k_overrides_feature,
+    &k_logo_skip_feature,
+    &k_limiter_feature,
+    &k_refresh_rate_feature,
+    &k_clocks_feature,
+    &k_foliage_feature,
+    &k_collision_feature,
+    &k_damping_feature,
+    &k_smoothing_feature,
+    &k_rounding_feature,
+    &k_pushes_feature,
+    &k_counters_feature,
+    &k_rolls_feature,
+    &k_trails_feature,
+    &k_particles_feature,
+    &k_hatch_crawl_feature,
+    &k_window_mode_feature,
+    &k_vsync_feature,
+    &k_aspect_feature,
+    &k_hud_feature,
+    &k_wide_text_feature,
+    &k_flying_studs_feature,
+    &k_dead_zone_bar_feature,
+    &k_render_scale_feature,
+    &k_title_camera_feature,
+    &k_effects_quality_feature,
+    &k_ambient_occlusion_feature,
+    &k_device_hooks_feature,
+    &k_custom_pages_feature,
+    &k_video_page_feature,
+    &k_effects_page_feature,
+    &k_options_page_feature,
+    &k_main_menu_feature,
+    &k_pad_layout_feature,
+    &k_hot_switch_feature,
+    &k_players_feature,
+    &k_joining_feature,
+    &k_button_labels_feature,
+    &k_extras_feature,
+    &k_speed_blur_feature,
+    &k_jawa_sound_feature,
+    &k_character_sounds_feature,
+    &k_high_jump_feature,
+    &k_shader_compiler_feature,
+    &k_area_preload_feature,
+    &k_profiler_feature, /* over the two above */
+    &k_animation_probe_feature,
+    &k_sweep_probe_feature,
+    &k_frame_hook_feature,
+};
+
 static const char *FirstUnready(void)
 {
     int i;
 
     for (i = 0; i < COUNT(k_features); i++)
-        if (!k_features[i].is_ready())
-            return k_features[i].name;
-    return IsCallTo(ADDR_FRAME_CALL, ADDR_FRAME) ? NULL : "frame hook";
+        if (!FeatureReady(k_features[i]))
+            return k_features[i]->name;
+    return NULL;
 }
 
 /* SteamStub decrypts the game's code after this thread has started. */
@@ -157,14 +164,6 @@ static int WaitForGameCode(void)
     return 0;
 }
 
-static void InstallFrameHook(void)
-{
-    PatchGroup group = { .name = "frame hook" };
-
-    PatchCall(&group, ADDR_FRAME_CALL, FrameHook);
-    FinishPatches(&group);
-}
-
 static DWORD WINAPI PatchGame(LPVOID unused)
 {
     int i;
@@ -173,14 +172,9 @@ static DWORD WINAPI PatchGame(LPVOID unused)
     if (!WaitForGameCode())
         return 0;
     EnableLargeAddresses();
-    FreezeInstall();
     for (i = 0; i < COUNT(k_features); i++)
-        if (k_features[i].install)
-            k_features[i].install();
+        InstallFeature(k_features[i]);
     JoinTextInstall();
-    AnimationProbeInstall();
-    SweepProbeInstall();
-    InstallFrameHook();
     PreloadShaders();
     return 0;
 }

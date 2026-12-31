@@ -86,24 +86,18 @@ ASM_STUB(AdvanceWindStub,
     RETURN_TO(ADDR_WIND_ADD_END)
 );
 
-int FoliageReady(void)
-{
-    return IsCallTo(ADDR_CHAINS_CALL, ADDR_CHAINS) && IsCallTo(ADDR_STRANDS_CALL, ADDR_STRANDS) &&
-           IsCallTo(ADDR_SWAY_CALL, ADDR_SWAY) && IsCallTo(ADDR_WOBBLE_CALL, ADDR_WOBBLE) &&
-           SITE_HOLDS(ADDR_WIND_ADD, 0x83, 0x05, 0x0C, 0x39, 0x97, 0x00, 0x01);
-}
+static const PatchEntry k_foliage_patches[] = {
+    { SITE(ADDR_CHAINS_CALL), CALLS(ADDR_CHAINS), CALL_TO(StepChains) },
+    { SITE(ADDR_STRANDS_CALL), CALLS(ADDR_STRANDS), CALL_TO(StepStrands) },
+    { SITE(ADDR_SWAY_CALL), CALLS(ADDR_SWAY), CALL_TO(StepSway) },
+    { SITE(ADDR_WOBBLE_CALL), CALLS(ADDR_WOBBLE), CALL_TO(StepWobble) },
+    { SITE(ADDR_WIND_ADD), HOLDS(0x83, 0x05, 0x0C, 0x39, 0x97, 0x00, 0x01), JUMP_OVER(AdvanceWindStub, WIND_ADD_SIZE) },
+};
 
-void FoliageInstall(void)
-{
-    PatchGroup group = { .name = "foliage, chains and wind at 60 Hz" };
-
-    PatchCall(&group, ADDR_CHAINS_CALL, StepChains);
-    PatchCall(&group, ADDR_STRANDS_CALL, StepStrands);
-    PatchCall(&group, ADDR_SWAY_CALL, StepSway);
-    PatchCall(&group, ADDR_WOBBLE_CALL, StepWobble);
-    PatchJump(&group, ADDR_WIND_ADD, AdvanceWindStub, WIND_ADD_SIZE);
-    FinishPatches(&group);
-}
+const Feature k_foliage_feature = {
+    .name = "foliage, chains and wind at 60 Hz",
+    PATCHES(k_foliage_patches),
+};
 
 /* ===== Particles ===== */
 
@@ -246,37 +240,31 @@ ASM_STUB(CountEmitterLife,
     RETURN_TO(ADDR_EMITTER_LIFE_END)
 );
 
-int ParticlesReady(void)
+static int CopyPathStep(void)
 {
-    return AreCallsTo(k_roll_per_second_calls, COUNT(k_roll_per_second_calls), ADDR_ROLL_PER_SECOND) &&
-           AreCallsTo(k_roll_per_frame_calls, COUNT(k_roll_per_frame_calls), ADDR_ROLL_PER_FRAME) &&
-           AreCallsTo(k_emit_burst_calls, COUNT(k_emit_burst_calls), ADDR_EMIT) &&
-           IsCallTo(ADDR_EMIT_MOVING_BURST_CALL, ADDR_EMIT_MOVING) &&
-           IsCallTo(ADDR_ANIMATION_EFFECTS_CALL, ADDR_ANIMATION_EFFECTS) &&
-           SITE_HOLDS(ADDR_HAS_RATE, 0xD9, 0xEE, 0xD8, 0x5A, 0x10) &&
-           SITE_HOLDS(ADDR_EMITTER_DELAY, 0x83, 0x83, 0x0C, 0x01, 0x00, 0x00, 0xFF) &&
-           SITE_HOLDS(ADDR_EMITTER_LIFE, 0x83, 0xC0, 0xFF, 0x39, 0xB3, 0x0C, 0x01, 0x00, 0x00) &&
-           ReadsVariable(ADDR_LOAD_PATH_STEP, 0xD9, 0x05, ADDR_PATH_STEP);
-}
-
-void ParticlesInstall(void)
-{
-    PatchGroup group = { .name = "particle rates and bursts" };
-
-    if (!g_settings.fix_gameplay)
-        return;
-    PatchCalls(&group, k_roll_per_second_calls, COUNT(k_roll_per_second_calls), RollPerSecond);
-    PatchCalls(&group, k_roll_per_frame_calls, COUNT(k_roll_per_frame_calls), RollPerFrame);
-    PatchCalls(&group, k_emit_burst_calls, COUNT(k_emit_burst_calls), EmitBurst);
-    PatchCall(&group, ADDR_EMIT_MOVING_BURST_CALL, EmitMovingBurst);
-    PatchCall(&group, ADDR_ANIMATION_EFFECTS_CALL, AnimationEffectsStub);
-    PatchCall(&group, ADDR_HAS_RATE, HasRateStub);
-    PatchJump(&group, ADDR_EMITTER_DELAY, CountEmitterDelay, 7);
-    PatchJump(&group, ADDR_EMITTER_LIFE, CountEmitterLife, 9);
     g_path_step = game_path_step; /* never 0 before the first logic frame */
-    PatchVariable(&group, ADDR_LOAD_PATH_STEP, &g_path_step);
-    FinishPatches(&group);
+    return 1;
 }
+
+static const PatchEntry k_particles_patches[] = {
+    { SITES(k_roll_per_second_calls), CALLS(ADDR_ROLL_PER_SECOND), CALL_TO(RollPerSecond) },
+    { SITES(k_roll_per_frame_calls), CALLS(ADDR_ROLL_PER_FRAME), CALL_TO(RollPerFrame) },
+    { SITES(k_emit_burst_calls), CALLS(ADDR_EMIT), CALL_TO(EmitBurst) },
+    { SITE(ADDR_EMIT_MOVING_BURST_CALL), CALLS(ADDR_EMIT_MOVING), CALL_TO(EmitMovingBurst) },
+    { SITE(ADDR_ANIMATION_EFFECTS_CALL), CALLS(ADDR_ANIMATION_EFFECTS), CALL_TO(AnimationEffectsStub) },
+    { SITE(ADDR_HAS_RATE), HOLDS(0xD9, 0xEE, 0xD8, 0x5A, 0x10), CALL_TO(HasRateStub) },
+    { SITE(ADDR_EMITTER_DELAY), HOLDS(0x83, 0x83, 0x0C, 0x01, 0x00, 0x00, 0xFF), JUMP_OVER(CountEmitterDelay, 7) },
+    { SITE(ADDR_EMITTER_LIFE), HOLDS(0x83, 0xC0, 0xFF, 0x39, 0xB3, 0x0C, 0x01, 0x00, 0x00),
+      JUMP_OVER(CountEmitterLife, 9) },
+    { SITE(ADDR_LOAD_PATH_STEP), READS(0xD9, 0x05, ADDR_PATH_STEP), READ_FROM(&g_path_step) },
+};
+
+const Feature k_particles_feature = {
+    .name = "particle rates and bursts",
+    .setting = &g_settings.fix_gameplay,
+    PATCHES(k_particles_patches),
+    .prepare = CopyPathStep,
+};
 
 /* ===== Trails ===== */
 
@@ -304,17 +292,12 @@ static void __cdecl AddSegmentOnTick(int points, float life, int color, Trail **
     CDECL_FN(void, ADDR_ADD_SEGMENT, int, float, int, Trail **, char, int)(points, life, color, trail, flag, entity);
 }
 
-int TrailsReady(void)
-{
-    return AreCallsTo(k_add_segment_calls, COUNT(k_add_segment_calls), ADDR_ADD_SEGMENT);
-}
+static const PatchEntry k_trails_patches[] = {
+    { SITES(k_add_segment_calls), CALLS(ADDR_ADD_SEGMENT), CALL_TO(AddSegmentOnTick) },
+};
 
-void TrailsInstall(void)
-{
-    PatchGroup group = { .name = "trail segments at 60 Hz" };
-
-    if (!g_settings.fix_gameplay)
-        return;
-    PatchCalls(&group, k_add_segment_calls, COUNT(k_add_segment_calls), AddSegmentOnTick);
-    FinishPatches(&group);
-}
+const Feature k_trails_feature = {
+    .name = "trail segments at 60 Hz",
+    .setting = &g_settings.fix_gameplay,
+    PATCHES(k_trails_patches),
+};

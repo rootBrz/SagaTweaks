@@ -4,6 +4,7 @@
 #include "game/character.h"
 #include "game/device.h"
 #include "support/common.h"
+#include "support/patch.h"
 
 /* Profile=1: how long the game's slow paths take, once per second. */
 typedef enum ProfileSlot {
@@ -34,10 +35,9 @@ void ProfileStop(ProfileSlot slot, LONGLONG start);
 
 void ProfileFrame(void);
 
-int ProfileHooksReady(void);
+extern const Feature k_profiler_feature;
 
 /* Takes over calls that shaders/ and areas/ patch as well: install it after them. */
-void ProfileHooksInstall(void);
 
 extern int g_jump_fixes;
 extern LONGLONG g_present_ticks; /* time spent in Present, performance counter units */
@@ -61,9 +61,9 @@ void ProbeEffects(void);
 
 void ProbeCamera(void);
 
-void AnimationProbeInstall(void);
+extern const Feature k_animation_probe_feature;
 
-void SweepProbeInstall(void);
+extern const Feature k_sweep_probe_feature;
 
 /* Keeps the time since player 1's last jump, which the probe's lines show. */
 void TimeJump(float frame_time);

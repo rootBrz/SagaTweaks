@@ -34,7 +34,7 @@ jobs:
       - run: git lfs pull
 
       - name: Install toolchain
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-mingw-w64-i686 g++-mingw-w64-i686 p7zip-full
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-mingw-w64-i686 p7zip-full
 
       - name: Build and package
         run: make dist VERSION="$(tr -d '[:space:]' < VERSION)+${GITHUB_SHA::7}"

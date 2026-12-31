@@ -2,14 +2,14 @@
 #pragma once
 #include "game/device.h"
 #include "support/common.h"
+#include "support/patch.h"
 
 int ButtonFontLoaded(void);
 
 /* Adds the PlayStation glyphs of the atlas to the font as U+0521..U+0528. Returns 0 if the font is not the known one. */
 int AddPlayStationGlyphs(void);
 
-int ButtonLabelsReady(void);
-void ButtonLabelsInstall(void);
+extern const Feature k_button_labels_feature;
 void ButtonLabelsFrame(void);
 
 #define ATLAS_WIDTH 256

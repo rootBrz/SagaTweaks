@@ -56,21 +56,17 @@ static short __cdecl ApproachAngle(unsigned from, unsigned to, float rate)
     return (short)(start + RoundKeepingMean((double)angle_delta * (double)share));
 }
 
-int SmoothingReady(void)
-{
-    return SITE_HOLDS(ADDR_APPROACH, 0xD9, 0x05, 0x18, 0x50, 0x92, 0x00) &&
-           SITE_HOLDS(ADDR_APPROACH_ANGLE, 0x51, 0xD9, 0x05, 0x18, 0x50, 0x92, 0x00);
-}
+static const PatchEntry k_smoothing_patches[] = {
+    { SITE(ADDR_APPROACH), HOLDS(0xD9, 0x05, 0x18, 0x50, 0x92, 0x00), JUMP_OVER(Approach, APPROACH_HEAD),
+      .setting = &g_settings.fix_gameplay },
+    { SITE(ADDR_APPROACH_ANGLE), HOLDS(0x51, 0xD9, 0x05, 0x18, 0x50, 0x92, 0x00),
+      JUMP_OVER(ApproachAngle, APPROACH_ANGLE_HEAD) },
+};
 
-void SmoothingInstall(void)
-{
-    PatchGroup group = { .name = "smoothing steps" };
-
-    if (g_settings.fix_gameplay)
-        PatchJump(&group, ADDR_APPROACH, Approach, APPROACH_HEAD);
-    PatchJump(&group, ADDR_APPROACH_ANGLE, ApproachAngle, APPROACH_ANGLE_HEAD);
-    FinishPatches(&group);
-}
+const Feature k_smoothing_feature = {
+    .name = "smoothing steps",
+    PATCHES(k_smoothing_patches),
+};
 
 /* ===== Rounding ===== */
 
@@ -157,25 +153,17 @@ int __cdecl TruncateRate(double value)
 TRUNCATE_STUB(TruncateHeadingStub, TruncateHeading);
 TRUNCATE_STUB(TruncateRateStub, TruncateRate);
 
-int RoundingReady(void)
-{
-    return IsCallTo(ADDR_HEADING_CALL, ADDR_TRUNCATE) &&
-           AreCallsTo(k_rate_calls, COUNT(k_rate_calls), ADDR_TRUNCATE) &&
-           AreCallsTo(k_rotation_calls, COUNT(k_rotation_calls), ADDR_TRUNCATE) &&
-           ReadsVariable(ADDR_LOAD_ROTATE_BACK, 0xDD, 0x05, ADDR_ROTATE_BACK) &&
-           ReadsVariable(ADDR_LOAD_ROTATE_FORWARD, 0xDD, 0x05, ADDR_ROTATE_FORWARD);
-}
+static const PatchEntry k_rounding_patches[] = {
+    { SITE(ADDR_HEADING_CALL), CALLS(ADDR_TRUNCATE), CALL_TO(TruncateHeadingStub) },
+    { SITES(k_rate_calls), CALLS(ADDR_TRUNCATE), CALL_TO(TruncateRateStub), .setting = &g_settings.fix_gameplay },
+    { SITES(k_rotation_calls), CALLS(ADDR_TRUNCATE), CALL_TO(TruncateRateStub), .setting = &g_settings.fix_gameplay },
+    { SITE(ADDR_LOAD_ROTATE_BACK), READS(0xDD, 0x05, ADDR_ROTATE_BACK), READ_FROM(&g_rotate_back),
+      .setting = &g_settings.fix_gameplay },
+    { SITE(ADDR_LOAD_ROTATE_FORWARD), READS(0xDD, 0x05, ADDR_ROTATE_FORWARD), READ_FROM(&g_rotate_forward),
+      .setting = &g_settings.fix_gameplay },
+};
 
-void RoundingInstall(void)
-{
-    PatchGroup group = { .name = "rounding of small steps" };
-
-    PatchCall(&group, ADDR_HEADING_CALL, TruncateHeadingStub);
-    if (g_settings.fix_gameplay) {
-        PatchCalls(&group, k_rate_calls, COUNT(k_rate_calls), TruncateRateStub);
-        PatchCalls(&group, k_rotation_calls, COUNT(k_rotation_calls), TruncateRateStub);
-        PatchVariable(&group, ADDR_LOAD_ROTATE_BACK, &g_rotate_back);
-        PatchVariable(&group, ADDR_LOAD_ROTATE_FORWARD, &g_rotate_forward);
-    }
-    FinishPatches(&group);
-}
+const Feature k_rounding_feature = {
+    .name = "rounding of small steps",
+    PATCHES(k_rounding_patches),
+};

@@ -166,18 +166,14 @@ static int __cdecl UpdateVideoPage(Menu *menu)
     return 0;
 }
 
-int VideoPageReady(void)
-{
-    return IsCall(ADDR_ASPECT_ROW_CALL) && SITE_HOLDS(ADDR_BEFORE_BACK_ROW, 0xB9, 0xC8, 0x65, 0x97, 0x02) &&
-           SITE_HOLDS(ADDR_UPDATE, 0x8B, 0x44, 0x24, 0x04, 0x83, 0x78, 0x68, 0x00);
-}
+static const PatchEntry k_video_page_patches[] = {
+    { SITE(ADDR_BEFORE_BACK_ROW), HOLDS(0xB9, 0xC8, 0x65, 0x97, 0x02), CALL_TO(DrawAddedRowsStub) },
+    { SITE(ADDR_UPDATE), HOLDS(0x8B, 0x44, 0x24, 0x04, 0x83, 0x78, 0x68, 0x00),
+      DETOUR(UpdateVideoPage, UPDATE_HEAD, &g_stock_update) },
+    { SITE(ADDR_ASPECT_ROW_CALL), CALLS_ANYTHING, CALL_TO(DrawAspectRow) },
+};
 
-void VideoPageInstall(void)
-{
-    PatchGroup group = { .name = "Video Settings page" };
-
-    PatchCall(&group, ADDR_BEFORE_BACK_ROW, DrawAddedRowsStub);
-    HookFunction(&group, ADDR_UPDATE, UpdateVideoPage, UPDATE_HEAD, &g_stock_update);
-    PatchCall(&group, ADDR_ASPECT_ROW_CALL, DrawAspectRow);
-    FinishPatches(&group);
-}
+const Feature k_video_page_feature = {
+    .name = "Video Settings page",
+    PATCHES(k_video_page_patches),
+};

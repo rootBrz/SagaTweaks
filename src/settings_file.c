@@ -18,7 +18,7 @@ static const Option k_options[] = {
     { "SkipTitle", "1", "Skip the \"Press any button\" screen" },
     { "SkipCutscenes", "1", "Start skips cutscenes" },
     { "SaveExtras", "0", "Extras you turned on stay on the next time you play" },
-    { "VaderBreathing", "1", "Darth Vader breathes" },
+    { "VaderBreathing", "1", "Darth Vader breathes when he stands still" },
     { "FullHighJump", "0", "High jumpers such as Jar Jar and Grievous jump as high in Episodes IV to VI as in I to III. Can skip parts of levels" },
     { "HotSwitchInput", "1", "Player 1 follows the last used device" },
     { "ButtonPromptsP1", "0", "Button icons of player 1: 0 auto, 1 Xbox, 2 PlayStation" },

@@ -284,25 +284,24 @@ static int THISCALL OpenWavHook(void *sound, int archive, const char *name, int 
     return result;
 }
 
-int OverridesReady(void)
+static int PrepareOverrides(void)
 {
-    return SITE_HOLDS(ADDR_OPEN, 0x81, 0xEC, 0x04, 0x01, 0x00, 0x00) &&
-           SITE_HOLDS(ADDR_READ, 0xA1, 0x88, 0xEE, 0x91, 0x00) &&
-           SITE_HOLDS(ADDR_SIZE, 0x51, 0xA1, 0x90, 0xEE, 0x91, 0x00) &&
-           SITE_HOLDS(ADDR_WAV, 0x83, 0xEC, 0x20, 0x53, 0x8B, 0x5C, 0x24, 0x28);
+    if (LoadModList())
+        return 1;
+    Log("mod overrides FAILED: game path unavailable\n");
+    return 0;
 }
 
-void OverridesInstall(void)
-{
-    PatchGroup group = { .name = "mod file overrides" };
+static const PatchEntry k_overrides_patches[] = {
+    { SITE(ADDR_OPEN), HOLDS(0x81, 0xEC, 0x04, 0x01, 0x00, 0x00), DETOUR(OpenHook, OPEN_HEAD, &g_open) },
+    { SITE(ADDR_READ), HOLDS(0xA1, 0x88, 0xEE, 0x91, 0x00), DETOUR(ReadHook, READ_HEAD, &g_read) },
+    { SITE(ADDR_SIZE), HOLDS(0x51, 0xA1, 0x90, 0xEE, 0x91, 0x00), DETOUR(SizeHook, SIZE_HEAD, &g_size) },
+    { SITE(ADDR_WAV), HOLDS(0x83, 0xEC, 0x20, 0x53, 0x8B, 0x5C, 0x24, 0x28),
+      DETOUR(OpenWavHook, WAV_HEAD, &g_open_wav) },
+};
 
-    if (!LoadModList()) {
-        Log("mod overrides FAILED: game path unavailable\n");
-        return;
-    }
-    HookFunction(&group, ADDR_OPEN, OpenHook, OPEN_HEAD, &g_open);
-    HookFunction(&group, ADDR_READ, ReadHook, READ_HEAD, &g_read);
-    HookFunction(&group, ADDR_SIZE, SizeHook, SIZE_HEAD, &g_size);
-    HookFunction(&group, ADDR_WAV, OpenWavHook, WAV_HEAD, &g_open_wav);
-    FinishPatches(&group);
-}
+const Feature k_overrides_feature = {
+    .name = "mod file overrides",
+    PATCHES(k_overrides_patches),
+    .prepare = PrepareOverrides,
+};

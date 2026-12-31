@@ -97,27 +97,6 @@ MOVED_DRAW(DrawTallyCount, 12, ADDR_DRAW_TALLY, MoveTallyElement);
 MOVED_DRAW(DrawStatusIcon, 4, ADDR_DRAW_ICON, MoveStatusElement);
 MOVED_DRAW(DrawStatusText, 8, ADDR_DRAW_TEXT, MoveStatusElement);
 
-typedef struct DrawCall {
-    uintptr_t site;
-    uintptr_t function;
-    void (*moved)(void);
-} DrawCall;
-
-static const DrawCall k_draw_calls[] = {
-    { 0x004B9479, ADDR_DRAW_PORTRAIT, DrawHudPortrait },
-    { 0x004B95B7, ADDR_DRAW_WRAPPED, DrawHudText },
-    { 0x004B967E, ADDR_DRAW_WRAPPED, DrawHudText },
-    { 0x004B99E5, ADDR_DRAW_WRAPPED, DrawHudText },
-    { 0x004B9793, ADDR_DRAW_ICON, DrawHudIcon },
-    { 0x004B9807, ADDR_DRAW_ICON, DrawHudIcon },
-    { 0x004B9C57, ADDR_DRAW_ICON, DrawHudIcon },
-    { 0x004B9924, ADDR_DRAW_HEARTS, DrawHudHearts },
-    { 0x0045B5F8, ADDR_DRAW_ICON, DrawTallyIcon },
-    { 0x0045B689, ADDR_DRAW_TALLY, DrawTallyCount },
-    { 0x004609BD, ADDR_DRAW_ICON, DrawStatusIcon },
-    { 0x00460A48, ADDR_DRAW_TEXT, DrawStatusText },
-};
-
 static void __cdecl DrawHud(int dimmed)
 {
     g_drawing_hud = 1;
@@ -135,39 +114,38 @@ void UpdateHudAnchors(void)
     g_slide_left = -g_slide_right;
 }
 
-int AspectHudReady(void)
+static int CopyHudAnchors(void)
 {
-    int i;
-
-    for (i = 0; i < COUNT(k_portrait_loads); i++)
-        if (!ReadsVariable(k_portrait_loads[i], 0xD9, 0x05, ADDR_PORTRAIT_X))
-            return 0;
-    for (i = 0; i < COUNT(k_draw_calls); i++)
-        if (!IsCallTo(k_draw_calls[i].site, k_draw_calls[i].function))
-            return 0;
-    return IsCallTo(ADDR_HUD_CALL, ADDR_HUD) &&
-           ReadsVariable(ADDR_LOAD_BUTTON_HINT_X, 0xD9, 0x05, ADDR_BUTTON_HINT_X) &&
-           ReadsVariable(ADDR_SUBTRACT_SLIDE_LEFT, 0xDC, 0x25, ADDR_SLIDE_LEFT) &&
-           ReadsVariable(ADDR_SUBTRACT_SLIDE_RIGHT, 0xDC, 0x25, ADDR_SLIDE_RIGHT);
-}
-
-void AspectHudInstall(void)
-{
-    PatchGroup group = { .name = "HUD on wide screens" };
-    int i;
-
-    for (i = 0; i < COUNT(k_draw_calls); i++)
-        PatchCall(&group, k_draw_calls[i].site, k_draw_calls[i].moved);
-    PatchCall(&group, ADDR_HUD_CALL, DrawHud);
     g_portrait_x = game_portrait_x; /* the game may draw before the first UpdateHudAnchors */
     g_button_hint_x = game_button_hint_x;
-    for (i = 0; i < COUNT(k_portrait_loads); i++)
-        PatchVariable(&group, k_portrait_loads[i], &g_portrait_x);
-    PatchVariable(&group, ADDR_LOAD_BUTTON_HINT_X, &g_button_hint_x);
-    PatchVariable(&group, ADDR_SUBTRACT_SLIDE_LEFT, &g_slide_left);
-    PatchVariable(&group, ADDR_SUBTRACT_SLIDE_RIGHT, &g_slide_right);
-    FinishPatches(&group);
+    return 1;
 }
+
+static const PatchEntry k_hud_patches[] = {
+    { SITE(0x004B9479), CALLS(ADDR_DRAW_PORTRAIT), CALL_TO(DrawHudPortrait) },
+    { SITE(0x004B95B7), CALLS(ADDR_DRAW_WRAPPED), CALL_TO(DrawHudText) },
+    { SITE(0x004B967E), CALLS(ADDR_DRAW_WRAPPED), CALL_TO(DrawHudText) },
+    { SITE(0x004B99E5), CALLS(ADDR_DRAW_WRAPPED), CALL_TO(DrawHudText) },
+    { SITE(0x004B9793), CALLS(ADDR_DRAW_ICON), CALL_TO(DrawHudIcon) },
+    { SITE(0x004B9807), CALLS(ADDR_DRAW_ICON), CALL_TO(DrawHudIcon) },
+    { SITE(0x004B9C57), CALLS(ADDR_DRAW_ICON), CALL_TO(DrawHudIcon) },
+    { SITE(0x004B9924), CALLS(ADDR_DRAW_HEARTS), CALL_TO(DrawHudHearts) },
+    { SITE(0x0045B5F8), CALLS(ADDR_DRAW_ICON), CALL_TO(DrawTallyIcon) },
+    { SITE(0x0045B689), CALLS(ADDR_DRAW_TALLY), CALL_TO(DrawTallyCount) },
+    { SITE(0x004609BD), CALLS(ADDR_DRAW_ICON), CALL_TO(DrawStatusIcon) },
+    { SITE(0x00460A48), CALLS(ADDR_DRAW_TEXT), CALL_TO(DrawStatusText) },
+    { SITE(ADDR_HUD_CALL), CALLS(ADDR_HUD), CALL_TO(DrawHud) },
+    { SITES(k_portrait_loads), READS(0xD9, 0x05, ADDR_PORTRAIT_X), READ_FROM(&g_portrait_x) },
+    { SITE(ADDR_LOAD_BUTTON_HINT_X), READS(0xD9, 0x05, ADDR_BUTTON_HINT_X), READ_FROM(&g_button_hint_x) },
+    { SITE(ADDR_SUBTRACT_SLIDE_LEFT), READS(0xDC, 0x25, ADDR_SLIDE_LEFT), READ_FROM(&g_slide_left) },
+    { SITE(ADDR_SUBTRACT_SLIDE_RIGHT), READS(0xDC, 0x25, ADDR_SLIDE_RIGHT), READ_FROM(&g_slide_right) },
+};
+
+const Feature k_hud_feature = {
+    .name = "HUD on wide screens",
+    PATCHES(k_hud_patches),
+    .prepare = CopyHudAnchors,
+};
 
 /* ===== Aspect text ===== */
 
@@ -277,30 +255,19 @@ static double __cdecl DrawQuote(int font, int text, float x, float y, float z, f
         font, text, x * fit, y, z, scale_x * fit, scale_y, width * fit, argument_9, color, argument_11);
 }
 
-int AspectTextReady(void)
-{
-    int i;
+static const PatchEntry k_wide_text_patches[] = {
+    { SITE(ADDR_DRAW_TEXT), HOLDS(0xB8, 0x1C, 0x14, 0x00, 0x00), JUMP_OVER(DrawTextStub, FRAME_SETUP_SIZE) },
+    { SITE(ADDR_DRAW_TEXT + 5), CALLS(ADDR_CHKSTK) },
+    { SITE(ADDR_DRAW_WRAPPED), HOLDS(0xB8, 0x38, 0x18, 0x00, 0x00), JUMP_OVER(DrawWrappedStub, FRAME_SETUP_SIZE) },
+    { SITE(ADDR_DRAW_WRAPPED + 5), CALLS(ADDR_CHKSTK) },
+    { SITE(ADDR_QUOTE_CALL), CALLS(ADDR_DRAW_QUOTE), CALL_TO(DrawQuote) },
+    { SITES(k_text_width_loads), READS(0xD9, 0x05, ADDR_TEXT_WIDTH), CALL_OVER(LoadTextWidth, LOAD_SIZE) },
+};
 
-    for (i = 0; i < COUNT(k_text_width_loads); i++)
-        if (!ReadsVariable(k_text_width_loads[i], 0xD9, 0x05, ADDR_TEXT_WIDTH))
-            return 0;
-    return SITE_HOLDS(ADDR_DRAW_TEXT, 0xB8, 0x1C, 0x14, 0x00, 0x00) && IsCallTo(ADDR_DRAW_TEXT + 5, ADDR_CHKSTK) &&
-           SITE_HOLDS(ADDR_DRAW_WRAPPED, 0xB8, 0x38, 0x18, 0x00, 0x00) &&
-           IsCallTo(ADDR_DRAW_WRAPPED + 5, ADDR_CHKSTK) && IsCallTo(ADDR_QUOTE_CALL, ADDR_DRAW_QUOTE);
-}
-
-void AspectTextInstall(void)
-{
-    PatchGroup group = { .name = "text on wide screens" };
-    int i;
-
-    PatchJump(&group, ADDR_DRAW_TEXT, DrawTextStub, FRAME_SETUP_SIZE);
-    PatchJump(&group, ADDR_DRAW_WRAPPED, DrawWrappedStub, FRAME_SETUP_SIZE);
-    PatchCall(&group, ADDR_QUOTE_CALL, DrawQuote);
-    for (i = 0; i < COUNT(k_text_width_loads); i++)
-        PatchCallPadded(&group, k_text_width_loads[i], LoadTextWidth, LOAD_SIZE);
-    FinishPatches(&group);
-}
+const Feature k_wide_text_feature = {
+    .name = "text on wide screens",
+    PATCHES(k_wide_text_patches),
+};
 
 /* ===== Dead zone bar ===== */
 
@@ -436,20 +403,15 @@ ASM_STUB(DrawFittedBar,
     RETURN_TO(ADDR_DRAW_BAR)
 );
 
-int DeadZoneBarReady(void)
-{
-    return IsCallTo(ADDR_DRAW_BAR_CALL, ADDR_DRAW_BAR) &&
-           SITE_HOLDS(ADDR_DRAW_LINES, 0xD9, 0xEE, 0xD9, 0x5C, 0x24, 0x1C);
-}
+static const PatchEntry k_dead_zone_bar_patches[] = {
+    { SITE(ADDR_DRAW_BAR_CALL), CALLS(ADDR_DRAW_BAR), CALL_TO(DrawFittedBar) },
+    { SITE(ADDR_DRAW_LINES), HOLDS(0xD9, 0xEE, 0xD9, 0x5C, 0x24, 0x1C), JUMP_OVER(DrawBarLinesStub, DRAW_LINES_HEAD) },
+};
 
-void DeadZoneBarInstall(void)
-{
-    PatchGroup group = { .name = "dead zone bar" };
-
-    PatchCall(&group, ADDR_DRAW_BAR_CALL, DrawFittedBar);
-    PatchJump(&group, ADDR_DRAW_LINES, DrawBarLinesStub, DRAW_LINES_HEAD);
-    FinishPatches(&group);
-}
+const Feature k_dead_zone_bar_feature = {
+    .name = "dead zone bar",
+    PATCHES(k_dead_zone_bar_patches),
+};
 
 /* ===== Flying studs ===== */
 
@@ -506,15 +468,11 @@ static void __cdecl DrawEffects(void)
     GameDrawEffects();
 }
 
-int FlyingStudsReady(void)
-{
-    return AreCallsTo(k_draw_effects_calls, COUNT(k_draw_effects_calls), ADDR_DRAW_EFFECTS);
-}
+static const PatchEntry k_flying_studs_patches[] = {
+    { SITES(k_draw_effects_calls), CALLS(ADDR_DRAW_EFFECTS), CALL_TO(DrawEffects) },
+};
 
-void FlyingStudsInstall(void)
-{
-    PatchGroup group = { .name = "flying studs on wide screens" };
-
-    PatchCalls(&group, k_draw_effects_calls, COUNT(k_draw_effects_calls), DrawEffects);
-    FinishPatches(&group);
-}
+const Feature k_flying_studs_feature = {
+    .name = "flying studs on wide screens",
+    PATCHES(k_flying_studs_patches),
+};

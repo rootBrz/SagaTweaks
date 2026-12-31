@@ -165,23 +165,25 @@ static void OpenCache(void)
     g_settings.shader_cache = 0;
 }
 
-int CompilerReady(void)
+static int PrepareCompiler(void)
 {
-    return !IsWanted() ||
-           (IsCallTo(ADDR_COMPILE_VS_CALL, ADDR_COMPILE) && IsCallTo(ADDR_COMPILE_PS_CALL, ADDR_COMPILE));
-}
-
-void CompilerInstall(void)
-{
-    PatchGroup group = { .name = "shader compiler and cache" };
-
-    if (!LoadCompiler() || !IsWanted())
-        return;
+    if (!LoadCompiler())
+        return 0;
     OpenCache();
-    PatchCall(&group, ADDR_COMPILE_VS_CALL, CompileShader);
-    PatchCall(&group, ADDR_COMPILE_PS_CALL, CompileShader);
-    FinishPatches(&group);
+    return 1;
 }
+
+static const PatchEntry k_shader_compiler_patches[] = {
+    { SITE(ADDR_COMPILE_VS_CALL), CALLS(ADDR_COMPILE), CALL_TO(CompileShader) },
+    { SITE(ADDR_COMPILE_PS_CALL), CALLS(ADDR_COMPILE), CALL_TO(CompileShader) },
+};
+
+const Feature k_shader_compiler_feature = {
+    .name = "shader compiler and cache",
+    .is_on = IsWanted,
+    PATCHES(k_shader_compiler_patches),
+    .prepare = PrepareCompiler,
+};
 
 void PreloadShaders(void)
 {

@@ -54,7 +54,9 @@ typedef struct Character {
     float height_scale;
     uint8_t unknown_172[232];
     float unknown_404;
-    uint8_t unknown_408[100];
+    uint8_t unknown_408[4];
+    float sound_position[3];
+    uint8_t unknown_424[84];
     uint32_t flags;
     uint8_t unknown_512[28];
     float floor_height;
@@ -83,7 +85,9 @@ typedef struct Character {
     float wall_push_time;
     uint8_t unknown_3528[106];
     int8_t hover_phase;
-    uint8_t unknown_3635[445];
+    uint8_t unknown_3635[185];
+    uint32_t script_flags;
+    uint8_t unknown_3824[256];
     float height_offset;
     uint8_t unknown_4084[92];
     uint8_t sweep_flags[20];
@@ -96,6 +100,7 @@ CHECK_FIELD(Character, velocity, 104);
 CHECK_FIELD(Character, unknown_132, 132);
 CHECK_FIELD(Character, height_scale, 168);
 CHECK_FIELD(Character, unknown_404, 404);
+CHECK_FIELD(Character, sound_position, 412);
 CHECK_FIELD(Character, flags, 508);
 CHECK_FIELD(Character, floor_height, 540);
 CHECK_FIELD(Character, unknown_638, 638);
@@ -110,12 +115,14 @@ CHECK_FIELD(Character, unknown_1976, 1976);
 CHECK_FIELD(Character, input, 3236);
 CHECK_FIELD(Character, wall_push_time, 3524);
 CHECK_FIELD(Character, hover_phase, 3634);
+CHECK_FIELD(Character, script_flags, 3820);
 CHECK_FIELD(Character, height_offset, 4080);
 CHECK_FIELD(Character, sweep_flags, 4176);
 CHECK_FIELD(Character, id, 4196);
 CHECK_SIZE(Character, 4312);
 
 #define CHARACTER_PLAYED 0x80 /* flags: a player controls it */
+#define CHARACTER_BOSS   0x8000000 /* script_flags: set by the script command SetBoss */
 #define STATE_JUMPING    0
 
 #define HOVER_RISING  1
@@ -127,6 +134,7 @@ CHECK_SIZE(Character, 4312);
 #define game_character_count AT(int, 0x0093D500)
 #define game_characters      AT(Character *, 0x0093D504)
 #define game_darth_vader_id  AT(const int16_t, 0x007F199C)
+#define game_grievous_id     AT(const int16_t, 0x007F1968)
 #define game_state_cranking  AT(int, 0x00802850) /* the id of that state, -1 = none */
 
 static inline int IsPlayed(const Character *character) { return character && (character->flags & CHARACTER_PLAYED); }
@@ -149,10 +157,14 @@ typedef struct Sample {
     uint8_t unknown_0[28];
     float pitch_random; /* rolled on every call, also for a loop that already plays */
     float volume_random;
-    uint8_t unknown_36[28];
+    float near_range; /* full volume up to here; both 0 = the defaults, 2 and 15 */
+    float far_range;  /* silent from here */
+    uint8_t unknown_44[20];
 } Sample;
 CHECK_FIELD(Sample, pitch_random, 28);
 CHECK_FIELD(Sample, volume_random, 32);
+CHECK_FIELD(Sample, near_range, 36);
+CHECK_FIELD(Sample, far_range, 40);
 CHECK_SIZE(Sample, 64);
 
 #define game_samples AT(Sample *, 0x02947B74)
@@ -165,6 +177,26 @@ static inline void GamePlaySampleAt(int sample, const float *position)
 {
     CDECL_FN(void, 0x00681E90, int, const float *)(sample, position);
 }
+
+typedef struct AnimationEffect {
+    uint8_t unknown_0[40];
+    int16_t sound; /* -1 = none */
+} AnimationEffect;
+CHECK_FIELD(AnimationEffect, sound, 0x28);
+
+#define ANIMATION_IDLE        1
+#define ANIMATION_WEAPON_IDLE 25
+#define ANIMATION_BLOCK_1     26
+static inline int GameAnimationOf(const Character *character)
+{
+    return CDECL_FN(int, 0x0062F1A0, const void *)((const uint8_t *)character + 8);
+}
+
+#define ADDR_JUMP_SOUND 0x00547F30
+#define ADDR_LAND_SOUND 0x00548020
+#define JUMP_BACKFLIP   2
+#define JUMP_SLAM       4
+#define LAND_SLAM       2
 
 #define ADDR_IDLE_UPDATE 0x004B6B80
 static inline void GameIdleUpdate(Character *character) { CDECL_FN(void, ADDR_IDLE_UPDATE, Character *)(character); }

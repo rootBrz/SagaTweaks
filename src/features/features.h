@@ -1,30 +1,25 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #pragma once
 #include "game/area.h"
+#include "support/patch.h"
 
-int StartupReady(void);
-void StartupInstall(void);
+extern const Feature k_logo_skip_feature;
 void StartupFrame(const Area *area);
 
 /* Start brings the running cutscene, and the ones that follow it, to its end. */
 void CutsceneSkipFrame(const Area *area);
 
-int ExtrasReady(void);
-void ExtrasInstall(void);
+extern const Feature k_extras_feature;
 
 /* Turns the extras of the last session on again when a save game starts. */
 void ExtrasFrame(const Area *area);
 
 void HoverAttackFrame(void);
 
-int JawaSoundReady(void);
-void JawaSoundInstall(void);
+extern const Feature k_jawa_sound_feature;
 
-int VaderBreathingReady(void);
-void VaderBreathingInstall(void);
+extern const Feature k_character_sounds_feature;
 
-int HighJumpReady(void);
-void HighJumpInstall(void);
+extern const Feature k_high_jump_feature;
 
-int SpeedBlurReady(void);
-void SpeedBlurInstall(void);
+extern const Feature k_speed_blur_feature;

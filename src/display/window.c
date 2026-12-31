@@ -216,18 +216,14 @@ void WindowFrame(void)
         ApplyWindowMode();
 }
 
-int WindowReady(void)
-{
-    return IsCallTo(ADDR_FIRST_DEVICE_CALL, ADDR_CREATE_FIRST_DEVICE);
-}
+static const PatchEntry k_window_mode_patches[] = {
+    { SITE(ADDR_FIRST_DEVICE_CALL), CALLS(ADDR_CREATE_FIRST_DEVICE), CALL_TO(CreateFirstDevice) },
+};
 
-void WindowInstall(void)
-{
-    PatchGroup group = { .name = "window mode" };
-
-    PatchCall(&group, ADDR_FIRST_DEVICE_CALL, CreateFirstDevice);
-    FinishPatches(&group);
-}
+const Feature k_window_mode_feature = {
+    .name = "window mode",
+    PATCHES(k_window_mode_patches),
+};
 
 /* ===== Vsync ===== */
 
@@ -251,19 +247,22 @@ void UpdateVsync(void)
     g_present_interval = g_settings.vsync ? D3DPRESENT_INTERVAL_ONE : D3DPRESENT_INTERVAL_IMMEDIATE;
 }
 
-int VsyncReady(void)
+static int PrepareVsync(void)
 {
-    return SITE_HOLDS(ADDR_SET_INTERVAL, 0x89, 0x9E, 0x6C, 0x01, 0x00, 0x00);
-}
-
-void VsyncInstall(void)
-{
-    PatchGroup group = { .name = "vsync" };
-
     UpdateVsync();
-    PatchJump(&group, ADDR_SET_INTERVAL, SetPresentInterval, SET_INTERVAL_SIZE);
-    FinishPatches(&group);
+    return 1;
 }
+
+static const PatchEntry k_vsync_patches[] = {
+    { SITE(ADDR_SET_INTERVAL), HOLDS(0x89, 0x9E, 0x6C, 0x01, 0x00, 0x00),
+      JUMP_OVER(SetPresentInterval, SET_INTERVAL_SIZE) },
+};
+
+const Feature k_vsync_feature = {
+    .name = "vsync",
+    PATCHES(k_vsync_patches),
+    .prepare = PrepareVsync,
+};
 
 /* ===== Device hooks ===== */
 
@@ -357,19 +356,20 @@ static DWORD WINAPI WaitForDevice(LPVOID unused)
     return 0;
 }
 
-int DeviceHooksReady(void)
+static void StartDeviceWait(void)
 {
-    return SITE_HOLDS(ADDR_TEXTURE_SLEEP, 0x6A, 0x0A, 0xFF, 0x15, 0xAC, 0x10, 0x75, 0x00);
-}
-
-void DeviceHooksInstall(void)
-{
-    PatchGroup group = { .name = "background texture loading without pauses" };
-
-    PatchNops(&group, ADDR_TEXTURE_SLEEP, TEXTURE_SLEEP_SIZE);
-    FinishPatches(&group);
     CloseHandle(CreateThread(NULL, 0, WaitForDevice, NULL, 0, NULL));
 }
+
+static const PatchEntry k_device_hooks_patches[] = {
+    { SITE(ADDR_TEXTURE_SLEEP), HOLDS(0x6A, 0x0A, 0xFF, 0x15, 0xAC, 0x10, 0x75, 0x00), NOPS_OVER(TEXTURE_SLEEP_SIZE) },
+};
+
+const Feature k_device_hooks_feature = {
+    .name = "background texture loading without pauses",
+    PATCHES(k_device_hooks_patches),
+    .finish = StartDeviceWait,
+};
 
 void DeviceHooksFrame(void)
 {

@@ -362,7 +362,7 @@ are pressed, and `JoinReady` holds back a Start for 100 ms and drops it if playe
 
 XInput pads and DirectInput: `sub_6D9DF0` fills the XInput slots only from its `EnumDevices` callback, for each listed device whose product id is
 in the WMI list with `IG_`. A user log (Windows, Steam Input) had the virtual pad `28DE:11FF` in WMI and no controller in DirectInput, so the
-game had no pad. `addXInputPads` (freeze.cpp) adds the pads XInput reports beyond the listed ones, as `045E:028E`. Reproduced on Proton by
+game had no pad. `AddUnlistedPads` (`src/freeze/freeze.c`) adds the pads XInput reports beyond the listed ones, as `045E:028E`. Reproduced on Proton by
 hiding all controllers from DirectInput.
 
 Player 2 and the main menu: the menu update `sub_494E20` marks slot 1 as assigned when its pad presses Start, and the join code `sub_427EC0`
@@ -636,8 +636,10 @@ Footsteps crackle on Linux (Wine / Proton) without the mod too. The path, read s
 - `sub_698CC0` (every frame) releases a one-shot voice when `GetStatus` no longer says playing (3D interface, `Stop`, `Release`).
   A playing one-shot is never updated. Voices 32..63 are the looping ones.
 
-What differs under Wine is inside its dsound (3D panning, resampler, mixer), not in these calls. Needs a `+dsound,+dsound3d` log or
-a test with native `dsound` to go further.
+Wine's resampler, volume and 3D panning are not the cause: a test program with these calls and `FS_JWalkM1.wav`, 60 steps with random
+pitch and position, recorded from a null sink (Wine 11.23), differs from an ideal conversion by -54 dB. With busy threads on the same two
+cores some steps get gaps, so late mixing is the suspect, not proven in the game. The number of gaps varied from 13 to 50 of 50 between
+equal runs, too much to compare `PULSE_LATENCY_MSEC` or a longer `IAudioClient` period. Next: a recording of the crackle in the game.
 
 ## Loose-file overrides
 

@@ -103,6 +103,69 @@ static void TestChangedSite(void)
     assert(LogContains("is not stock (changed by: ntdll.dll)"));
 }
 
+static int g_prepared;
+static int g_finished;
+
+static int Refuse(void) { return 0; }
+static int Prepare(void) { return ++g_prepared; }
+static void Finish(void) { g_finished++; }
+
+static void TestFeature(void)
+{
+    static const uint8_t answer_9[] = { 9 };
+    uintptr_t sites[] = { MakeFunction(1), MakeFunction(1) };
+    uintptr_t off_site = MakeFunction(2);
+    uintptr_t hooked = MakeFunction(41);
+    int off = 0;
+    const PatchEntry patches[] = {
+        { SITES(sites), HOLDS(0xB8, 0x01), .kind = PATCH_JUMP, .hook = (const void *)MakeFunction(5), .size = 6 },
+        { SITE(off_site), HOLDS(0xCC), DATA(answer_9, 1), .setting = &off },
+        { SITE(hooked), HOLDS(0xB8), DETOUR(AddOne, CODE_SIZE, &g_original) },
+    };
+    Feature feature = { .name = "test feature", PATCHES(patches), .prepare = Refuse, .finish = Finish };
+
+    assert(FeatureReady(&feature)); /* the entry that is off would not match */
+    InstallFeature(&feature);
+    assert(Call(sites[0]) == 1 && !g_finished);
+
+    feature.prepare = Prepare;
+    feature.setting = &off;
+    InstallFeature(&feature);
+    assert(Call(sites[0]) == 1 && !g_prepared);
+
+    feature.setting = NULL;
+    InstallFeature(&feature);
+    assert(Call(sites[0]) == 5 && Call(sites[1]) == 5 && Call(off_site) == 2 && Call(hooked) == 42);
+    assert(g_prepared == 1 && g_finished == 1 && LogContains("test feature: patched"));
+
+    assert(!FeatureReady(&feature)); /* the sites are not stock any more */
+    feature.setting = &off;
+    assert(FeatureReady(&feature));
+}
+
+static void TestStockCode(void)
+{
+    static const uint32_t variable = 7;
+    uintptr_t site = MakeFunction(0);
+    PatchEntry entry = { SITE(site), CALLS(0x1234) };
+    Feature feature = { .name = "stock code", .patches = &entry, .patch_count = 1 };
+
+    WriteJump(site, 0x1234);
+    assert(!FeatureReady(&feature)); /* a jump is not a call */
+    AT(uint8_t, site) = 0xE8;
+    assert(FeatureReady(&feature));
+    WriteJump(site, 0x1235);
+    AT(uint8_t, site) = 0xE8;
+    assert(!FeatureReady(&feature));
+
+    entry = (PatchEntry){ SITE(site), READS(0xD9, 0x05, (uintptr_t)&variable) };
+    memcpy((void *)site, (const uint8_t[]){ 0xD9, 0x05 }, 2);
+    AT(uint32_t, site + 2) = (uint32_t)(uintptr_t)&variable;
+    assert(FeatureReady(&feature));
+    AT(uint32_t, site + 2) += 4;
+    assert(!FeatureReady(&feature));
+}
+
 int main(void)
 {
     uintptr_t function = MakeFunction(41);
@@ -112,6 +175,8 @@ int main(void)
     TestHook(function);
     TestReplacedHook(function);
     TestChangedSite();
+    TestFeature();
+    TestStockCode();
     puts("patch tests passed");
     return 0;
 }

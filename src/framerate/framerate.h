@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #pragma once
 #include "game/area.h"
+#include "support/patch.h"
 
 #define GAME_HZ 60.0f /* the rate every per-frame constant of the game was tuned at */
 #define GAME_FRAME (1.0f / 60.0f)
@@ -13,61 +14,47 @@ int TakeTicks(float *accumulator, float frame_time);
 
 void MeasureStep(float frame_time);
 
-int ClocksReady(void);
-void ClocksInstall(void);
+extern const Feature k_clocks_feature;
 
 /* Runs the game's own frame, or skips it when LogicHz asks for fewer updates. */
 void RunLogicFrame(Area *area, int *out);
 
-int LimiterReady(void);
-void LimiterInstall(void);
+extern const Feature k_limiter_feature;
 void ApplyMaxFps(void);
 void PaceFrame(void);
 
-int RefreshRateReady(void);
-void RefreshRateInstall(void);
+extern const Feature k_refresh_rate_feature;
 void RefreshRateFrame(void);
 
 void FixJumps(float frame_time);
 
-int PushesReady(void);
-void PushesInstall(void);
+extern const Feature k_pushes_feature;
 void ScalePushes(void);
 
-int DampingReady(void);
-void DampingInstall(void);
+extern const Feature k_damping_feature;
 void ScaleDamping(float frame_time);
 
-int CollisionReady(void);
-void CollisionInstall(void);
+extern const Feature k_collision_feature;
 void ScaleCollision(void);
 
-int SmoothingReady(void);
-void SmoothingInstall(void);
+extern const Feature k_smoothing_feature;
 
 /* Rounds up or down at random so that the fraction is kept on average. */
 int RoundKeepingMean(double value);
 
-int RoundingReady(void);
-void RoundingInstall(void);
+extern const Feature k_rounding_feature;
 void ScaleRotations(void);
 
-int FoliageReady(void);
-void FoliageInstall(void);
+extern const Feature k_foliage_feature;
 
-int ParticlesReady(void);
-void ParticlesInstall(void);
+extern const Feature k_particles_feature;
 void ScaleParticles(void);
 
-int TrailsReady(void);
-void TrailsInstall(void);
+extern const Feature k_trails_feature;
 
-int CountersReady(void);
-void CountersInstall(void);
+extern const Feature k_counters_feature;
 void ScaleCounters(void);
 
-int HatchReady(void);
-void HatchInstall(void);
+extern const Feature k_hatch_crawl_feature;
 
-int RollsReady(void);
-void RollsInstall(void);
+extern const Feature k_rolls_feature;

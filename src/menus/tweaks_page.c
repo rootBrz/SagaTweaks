@@ -209,16 +209,12 @@ static int __cdecl UpdatePage(Menu *menu)
     return 0;
 }
 
-int CustomPageReady(void)
-{
-    return SITE_HOLDS(ADDR_DRAW, 0xC3, 0xCC, 0xCC, 0xCC, 0xCC) && SITE_HOLDS(ADDR_UPDATE, 0xC3, 0xCC, 0xCC, 0xCC, 0xCC);
-}
+static const PatchEntry k_custom_pages_patches[] = {
+    { SITE(ADDR_DRAW), HOLDS(0xC3, 0xCC, 0xCC, 0xCC, 0xCC), JUMP_OVER(DrawPage, CALLBACK_SIZE) },
+    { SITE(ADDR_UPDATE), HOLDS(0xC3, 0xCC, 0xCC, 0xCC, 0xCC), JUMP_OVER(UpdatePage, CALLBACK_SIZE) },
+};
 
-void CustomPageInstall(void)
-{
-    PatchGroup group = { .name = "Tweaks and Mods pages" };
-
-    PatchJump(&group, ADDR_DRAW, DrawPage, CALLBACK_SIZE);
-    PatchJump(&group, ADDR_UPDATE, UpdatePage, CALLBACK_SIZE);
-    FinishPatches(&group);
-}
+const Feature k_custom_pages_feature = {
+    .name = "Tweaks and Mods pages",
+    PATCHES(k_custom_pages_patches),
+};

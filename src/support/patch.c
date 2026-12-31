@@ -142,7 +142,7 @@ int SiteHolds(uintptr_t address, const void *bytes, size_t size)
     return Checked(address, memcmp((const void *)address, bytes, size) == 0);
 }
 
-int IsCall(uintptr_t site)
+static int IsCall(uintptr_t site)
 {
     return Checked(site, AT(const uint8_t, site) == CALL_OPCODE);
 }
@@ -150,21 +150,6 @@ int IsCall(uintptr_t site)
 int IsCallTo(uintptr_t site, uintptr_t function)
 {
     return IsCall(site) && Checked(site, BranchTarget(site) == function);
-}
-
-int AreCallsTo(const uintptr_t *sites, int count, uintptr_t function)
-{
-    int i;
-
-    for (i = 0; i < count; i++)
-        if (!IsCallTo(sites[i], function))
-            return 0;
-    return 1;
-}
-
-int ReadsVariable(uintptr_t site, uint8_t opcode, uint8_t mode, uintptr_t variable)
-{
-    return SITE_HOLDS(site, opcode, mode) && SiteHolds(site + 2, &variable, sizeof variable);
 }
 
 static void DescribeOwner(uintptr_t code, char *owner, int size)
@@ -228,10 +213,12 @@ static int WriteCode(uintptr_t address, const void *bytes, size_t size)
 
 static void Write(PatchGroup *group, uintptr_t address, const void *bytes, size_t size, const void *hook)
 {
-    if (WriteCode(address, bytes, size))
-        Remember(group->name, address, bytes, size, hook);
-    else
+    if (!WriteCode(address, bytes, size)) {
         group->failed_at = address;
+        return;
+    }
+    group->written++;
+    Remember(group->name, address, bytes, size, hook);
 }
 
 static void WriteBranch(PatchGroup *group, uint8_t opcode, uintptr_t site, const void *hook, size_t size)
@@ -250,7 +237,7 @@ void PatchBytes(PatchGroup *group, uintptr_t address, const void *bytes, size_t 
     Write(group, address, bytes, size, NULL);
 }
 
-void PatchNops(PatchGroup *group, uintptr_t address, size_t size)
+static void PatchNops(PatchGroup *group, uintptr_t address, size_t size)
 {
     uint8_t code[MAX_PATCH_SIZE];
 
@@ -268,27 +255,9 @@ void PatchCall(PatchGroup *group, uintptr_t site, const void *hook)
     WriteBranch(group, CALL_OPCODE, site, hook, BRANCH_SIZE);
 }
 
-void PatchCalls(PatchGroup *group, const uintptr_t *sites, int count, const void *hook)
-{
-    int i;
-
-    for (i = 0; i < count; i++)
-        PatchCall(group, sites[i], hook);
-}
-
-void PatchCallPadded(PatchGroup *group, uintptr_t site, const void *hook, size_t size)
-{
-    WriteBranch(group, CALL_OPCODE, site, hook, size);
-}
-
 void PatchJump(PatchGroup *group, uintptr_t site, const void *hook, size_t size)
 {
     WriteBranch(group, JUMP_OPCODE, site, hook, size);
-}
-
-void PatchVariable(PatchGroup *group, uintptr_t site, const void *variable)
-{
-    PatchValue(group, site + 2, (uint32_t)(uintptr_t)variable);
 }
 
 /* The displaced instructions, then a jump back behind them. */
@@ -325,6 +294,100 @@ int FinishPatches(const PatchGroup *group)
     else
         Log("%s: patched\n", group->name);
     return !group->failed_at;
+}
+
+/* --- Features --- */
+
+static int IsOn(const int *setting)
+{
+    return !setting || *setting;
+}
+
+static int FeatureIsOn(const Feature *feature)
+{
+    return IsOn(feature->setting) && (!feature->is_on || feature->is_on());
+}
+
+static int SiteCount(const PatchEntry *entry)
+{
+    return entry->sites ? entry->site_count : 1;
+}
+
+static uintptr_t SiteOf(const PatchEntry *entry, int index)
+{
+    return entry->sites ? entry->sites[index] : entry->site;
+}
+
+static int IsStock(const PatchEntry *entry, uintptr_t site)
+{
+    if (entry->stock && !SiteHolds(site, entry->stock, entry->stock_size))
+        return 0;
+    if (entry->called && !IsCallTo(site, entry->called))
+        return 0;
+    return !entry->variable || SiteHolds(site + entry->stock_size, &entry->variable, sizeof entry->variable);
+}
+
+static void WriteEntry(PatchGroup *group, const PatchEntry *entry, uintptr_t site)
+{
+    switch (entry->kind) {
+    case PATCH_NOTHING:
+        break;
+    case PATCH_CALL:
+        WriteBranch(group, CALL_OPCODE, site, entry->hook, entry->size);
+        break;
+    case PATCH_JUMP:
+        PatchJump(group, site, entry->hook, entry->size);
+        break;
+    case PATCH_DETOUR:
+        HookFunction(group, site, entry->hook, entry->size, entry->original);
+        break;
+    case PATCH_NOPS:
+        PatchNops(group, site, entry->size);
+        break;
+    case PATCH_ADDRESS:
+        PatchValue(group, site + entry->offset, (uint32_t)(uintptr_t)entry->hook);
+        break;
+    case PATCH_DATA:
+        PatchBytes(group, site, entry->hook, entry->size);
+        break;
+    }
+}
+
+int FeatureReady(const Feature *feature)
+{
+    int i;
+    int j;
+
+    if (!FeatureIsOn(feature))
+        return 1;
+    for (i = 0; i < feature->patch_count; i++) {
+        const PatchEntry *entry = &feature->patches[i];
+
+        for (j = 0; IsOn(entry->setting) && j < SiteCount(entry); j++)
+            if (!IsStock(entry, SiteOf(entry, j)))
+                return 0;
+    }
+    return 1;
+}
+
+void InstallFeature(const Feature *feature)
+{
+    PatchGroup group = { .name = feature->name };
+    int i;
+    int j;
+
+    if (!FeatureIsOn(feature) || (feature->prepare && !feature->prepare()))
+        return;
+    for (i = 0; i < feature->patch_count; i++) {
+        const PatchEntry *entry = &feature->patches[i];
+
+        for (j = 0; IsOn(entry->setting) && j < SiteCount(entry); j++)
+            WriteEntry(&group, entry, SiteOf(entry, j));
+    }
+    if (group.written || group.failed_at)
+        FinishPatches(&group);
+    if (feature->finish)
+        feature->finish();
 }
 
 void PatchVtableEntry(void **vtable, int index, const void *hook, void *original)

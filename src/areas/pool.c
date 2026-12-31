@@ -28,7 +28,7 @@
 #define BRIDGES               64
 #define MOST_BRIDGES          16
 
-static Area *g_areas[MAX_LOADED];
+static Area *g_areas[MAX_LOADED] = { (Area *)ADDR_STOCK_AREA_1, (Area *)ADDR_STOCK_AREA_2 };
 static unsigned g_last_used[MAX_LOADED];
 static unsigned g_use_count;
 static int g_area_count = STOCK_AREAS;
@@ -48,12 +48,6 @@ static int IndexOf(const Area *area)
 static int IsPooled(const Area *area)
 {
     return area && IndexOf(area) >= STOCK_AREAS;
-}
-
-void PoolInit(void)
-{
-    g_areas[0] = (Area *)ADDR_STOCK_AREA_1;
-    g_areas[1] = (Area *)ADDR_STOCK_AREA_2;
 }
 
 void TouchArea(const Area *area)

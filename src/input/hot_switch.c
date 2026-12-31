@@ -253,7 +253,11 @@ void HotSwitchFrame(void)
     SwitchPlayer1(&seats);
 }
 
-int HotSwitchReady(void)
-{
-    return SITE_HOLDS(ADDR_MENU_CLOSE, 0x53, 0x57, 0x8B, 0x3D);
-}
+static const PatchEntry k_hot_switch_patches[] = {
+    { SITE(ADDR_MENU_CLOSE), HOLDS(0x53, 0x57, 0x8B, 0x3D) },
+};
+
+const Feature k_hot_switch_feature = {
+    .name = "input hot-switch",
+    PATCHES(k_hot_switch_patches),
+};

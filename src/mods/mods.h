@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #pragma once
+#include "support/patch.h"
 
 #define MOD_FILE_PATH_SIZE 256 /* the game's own limit */
 
@@ -16,5 +17,4 @@ int MoveMod(int index, int step);
 int FindModFile(const char *name, char path[MOD_FILE_PATH_SIZE]);
 
 /* The game reads files from the mods in place of its own. */
-int OverridesReady(void);
-void OverridesInstall(void);
+extern const Feature k_overrides_feature;

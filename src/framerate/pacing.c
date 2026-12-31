@@ -76,27 +76,25 @@ void PaceFrame(void)
         next_frame = now + period;
 }
 
-int LimiterReady(void)
+static int PrepareLimiter(void)
 {
-    return ReadsVariable(ADDR_COMPARE_LIMIT_1, 0xDC, 0x1D, ADDR_LIMIT_DOUBLE) &&
-           ReadsVariable(ADDR_LOAD_LIMIT_1, 0xD9, 0x05, ADDR_LIMIT_FLOAT) &&
-           ReadsVariable(ADDR_COMPARE_LIMIT_2, 0xDC, 0x1D, ADDR_LIMIT_DOUBLE) &&
-           ReadsVariable(ADDR_LOAD_LIMIT_2, 0xD9, 0x05, ADDR_LIMIT_FLOAT) &&
-           AreCallsTo(k_refresh_rate_calls, COUNT(k_refresh_rate_calls), ADDR_REFRESH_RATE);
-}
-
-void LimiterInstall(void)
-{
-    PatchGroup group = { .name = "frame limiter" };
-
     ApplyMaxFps();
-    PatchVariable(&group, ADDR_COMPARE_LIMIT_1, &g_limit_double);
-    PatchVariable(&group, ADDR_COMPARE_LIMIT_2, &g_limit_double);
-    PatchVariable(&group, ADDR_LOAD_LIMIT_1, &g_limit_float);
-    PatchVariable(&group, ADDR_LOAD_LIMIT_2, &g_limit_float);
-    PatchCalls(&group, k_refresh_rate_calls, COUNT(k_refresh_rate_calls), LimiterRefreshRate);
-    FinishPatches(&group);
+    return 1;
 }
+
+static const PatchEntry k_limiter_patches[] = {
+    { SITE(ADDR_COMPARE_LIMIT_1), READS(0xDC, 0x1D, ADDR_LIMIT_DOUBLE), READ_FROM(&g_limit_double) },
+    { SITE(ADDR_COMPARE_LIMIT_2), READS(0xDC, 0x1D, ADDR_LIMIT_DOUBLE), READ_FROM(&g_limit_double) },
+    { SITE(ADDR_LOAD_LIMIT_1), READS(0xD9, 0x05, ADDR_LIMIT_FLOAT), READ_FROM(&g_limit_float) },
+    { SITE(ADDR_LOAD_LIMIT_2), READS(0xD9, 0x05, ADDR_LIMIT_FLOAT), READ_FROM(&g_limit_float) },
+    { SITES(k_refresh_rate_calls), CALLS(ADDR_REFRESH_RATE), CALL_TO(LimiterRefreshRate) },
+};
+
+const Feature k_limiter_feature = {
+    .name = "frame limiter",
+    PATCHES(k_limiter_patches),
+    .prepare = PrepareLimiter,
+};
 
 /* ===== Refresh rate ===== */
 
@@ -139,16 +137,19 @@ void RefreshRateFrame(void)
     Log("video mode refresh rates updated\n");
 }
 
-int RefreshRateReady(void)
+static int PrepareRefreshRate(void)
 {
-    return SITE_HOLDS(ADDR_REFRESH_COPY, 0x8B, 0x40, 0x08, 0x89, 0x86, 0x68, 0x01, 0x00, 0x00);
-}
-
-void RefreshRateInstall(void)
-{
-    PatchGroup group = { .name = "refresh rate" };
-
     g_refresh_rate_override = g_settings.refresh_override;
-    PatchJump(&group, ADDR_REFRESH_COPY, CopyRefreshRate, REFRESH_COPY_SIZE);
-    FinishPatches(&group);
+    return 1;
 }
+
+static const PatchEntry k_refresh_rate_patches[] = {
+    { SITE(ADDR_REFRESH_COPY), HOLDS(0x8B, 0x40, 0x08, 0x89, 0x86, 0x68, 0x01, 0x00, 0x00),
+      JUMP_OVER(CopyRefreshRate, REFRESH_COPY_SIZE) },
+};
+
+const Feature k_refresh_rate_feature = {
+    .name = "refresh rate",
+    PATCHES(k_refresh_rate_patches),
+    .prepare = PrepareRefreshRate,
+};

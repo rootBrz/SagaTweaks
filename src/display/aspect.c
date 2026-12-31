@@ -137,20 +137,16 @@ void AspectFrame(void)
         ForceAspect((float)g_settings.force_aspect);
 }
 
-int AspectReady(void)
-{
-    return SITE_HOLDS(ADDR_SET_CAMERA_ASPECT, 0x51, 0x83, 0x3D, 0x94, 0x64, 0x82, 0x00, 0x02) &&
-           IsCallTo(ADDR_CUTSCENE_RATIO_CALL, ADDR_ASPECT_RATIO);
-}
+static const PatchEntry k_aspect_patches[] = {
+    { SITE(ADDR_SET_CAMERA_ASPECT), HOLDS(0x51, 0x83, 0x3D, 0x94, 0x64, 0x82, 0x00, 0x02),
+      JUMP_OVER(SetCameraAspect, SET_CAMERA_ASPECT_HEAD) },
+    { SITE(ADDR_CUTSCENE_RATIO_CALL), CALLS(ADDR_ASPECT_RATIO), CALL_TO(CutsceneRatio) },
+};
 
-void AspectInstall(void)
-{
-    PatchGroup group = { .name = "aspect ratio" };
-
-    PatchJump(&group, ADDR_SET_CAMERA_ASPECT, SetCameraAspect, SET_CAMERA_ASPECT_HEAD);
-    PatchCall(&group, ADDR_CUTSCENE_RATIO_CALL, CutsceneRatio);
-    FinishPatches(&group);
-}
+const Feature k_aspect_feature = {
+    .name = "aspect ratio",
+    PATCHES(k_aspect_patches),
+};
 
 /* ===== Title camera ===== */
 
@@ -194,15 +190,11 @@ static int __cdecl SetCamera(const void *view, const float *projection)
     return GameSetCamera(view, corrected);
 }
 
-int TitleCameraReady(void)
-{
-    return AreCallsTo(k_set_camera_calls, COUNT(k_set_camera_calls), ADDR_SET_CAMERA);
-}
+static const PatchEntry k_title_camera_patches[] = {
+    { SITES(k_set_camera_calls), CALLS(ADDR_SET_CAMERA), CALL_TO(SetCamera) },
+};
 
-void TitleCameraInstall(void)
-{
-    PatchGroup group = { .name = "title screen camera" };
-
-    PatchCalls(&group, k_set_camera_calls, COUNT(k_set_camera_calls), SetCamera);
-    FinishPatches(&group);
-}
+const Feature k_title_camera_feature = {
+    .name = "title screen camera",
+    PATCHES(k_title_camera_patches),
+};

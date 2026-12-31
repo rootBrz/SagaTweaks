@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #pragma once
+#include "support/patch.h"
 
-int WindowReady(void);
-void WindowInstall(void);
+extern const Feature k_window_mode_feature;
 void WindowFrame(void);
 
 const char *WindowModeName(int mode);
@@ -14,25 +14,20 @@ int NextWindowMode(int mode, int step);
 /* Applies the window mode and vsync settings with a device reset. */
 void ApplyWindowMode(void);
 
-int VsyncReady(void);
-void VsyncInstall(void);
+extern const Feature k_vsync_feature;
 
 /* Takes the setting over; the next device reset uses it. */
 void UpdateVsync(void);
 
-int DeviceHooksReady(void);
-void DeviceHooksInstall(void);
+extern const Feature k_device_hooks_feature;
 void DeviceHooksFrame(void);
 
-int RenderScaleReady(void);
-void RenderScaleInstall(void);
+extern const Feature k_render_scale_feature;
 void SetRenderScale(double scale);
 
-int EffectsQualityReady(void);
-void EffectsQualityInstall(void);
+extern const Feature k_effects_quality_feature;
 
-int AmbientOcclusionReady(void);
-void AmbientOcclusionInstall(void);
+extern const Feature k_ambient_occlusion_feature;
 
 #define ASPECT_16_9_RATIO (16.0 / 9.0)
 
@@ -42,12 +37,10 @@ double CurrentAspect(void);
 /* The screen's width compared with a 16:9 one: 1.33 at 21:9. */
 double WidthOver16To9(void);
 
-int AspectReady(void);
-void AspectInstall(void);
+extern const Feature k_aspect_feature;
 void AspectFrame(void);
 
-int TitleCameraReady(void);
-void TitleCameraInstall(void);
+extern const Feature k_title_camera_feature;
 
 /* HudWide: where a HUD element at x goes on a screen wider than 16:9. x = +-1 are the sides of a 16:9 screen. */
 float MoveToSide(float x);
@@ -56,17 +49,13 @@ float MoveToSide(float x);
 float __cdecl MoveHudElement(float x);
 
 void UpdateHudAnchors(void);
-int AspectHudReady(void);
-void AspectHudInstall(void);
+extern const Feature k_hud_feature;
 
 /* What a place in a text layout is multiplied by to stay in the 16:9 middle of the screen. */
 double TextFit(void);
 
-int AspectTextReady(void);
-void AspectTextInstall(void);
+extern const Feature k_wide_text_feature;
 
-int DeadZoneBarReady(void);
-void DeadZoneBarInstall(void);
+extern const Feature k_dead_zone_bar_feature;
 
-int FlyingStudsReady(void);
-void FlyingStudsInstall(void);
+extern const Feature k_flying_studs_feature;

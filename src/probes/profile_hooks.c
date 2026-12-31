@@ -267,35 +267,6 @@ static int __cdecl MainFrameHook(int a, int b)
 
 /* --- Installation --- */
 
-static int AreaCallsReady(void)
-{
-    return IsCallTo(ADDR_AREA_LOAD_CALL, ADDR_AREA_LOAD) && IsCallTo(ADDR_AREA_ACTIVATE_CALL, ADDR_AREA_ACTIVATE) &&
-           IsCallTo(ADDR_AREA_CLEANUP_CALL, ADDR_AREA_CLEANUP) && IsCallTo(ADDR_MAIN_FRAME_CALL, ADDR_MAIN_FRAME) &&
-           SITE_HOLDS(ADDR_PUSH_AREA_LOADER, 0x68, 0x30, 0x06, 0x56, 0x00);
-}
-
-static int GraphicsCallsReady(void)
-{
-    return IsCallTo(ADDR_CREATE_VS_CALL, ADDR_CREATE_VS) && IsCallTo(ADDR_CREATE_PS_CALL, ADDR_CREATE_PS) &&
-           IsCallTo(ADDR_COMPILE_VS_CALL, ADDR_COMPILE) && IsCallTo(ADDR_COMPILE_PS_CALL, ADDR_COMPILE) &&
-           IsCallTo(ADDR_TEXTURE_EX_CALL, ADDR_TEXTURE_EX) && IsCallTo(ADDR_TEXTURE_CALL, ADDR_TEXTURE) &&
-           IsCallTo(ADDR_CUBE_TEXTURE_CALL, ADDR_CUBE_TEXTURE);
-}
-
-static int FunctionsReady(void)
-{
-    return SITE_HOLDS(ADDR_LOCK, 0x8B, 0x44, 0x24, 0x04, 0x8D, 0x48, 0xFF, 0x83, 0xF9, 0x0B) &&
-           SITE_HOLDS(ADDR_LOAD_TEXTURE, 0x83, 0xEC, 0x30, 0xA1, 0x90, 0x4D, 0x85, 0x02, 0x53) &&
-           SITE_HOLDS(ADDR_BUILD_SHADER, 0x83, 0xEC, 0x14, 0x8B, 0x44, 0x24, 0x30, 0x8B, 0x4C, 0x24, 0x28, 0x8B, 0x54,
-                      0x24, 0x24) &&
-           SITE_HOLDS(ADDR_LIMITER, 0x83, 0xEC, 0x20, 0x55, 0x57);
-}
-
-int ProfileHooksReady(void)
-{
-    return !g_settings.profile || (AreaCallsReady() && GraphicsCallsReady() && FunctionsReady());
-}
-
 static CompileShaderFn FindCompiler(void)
 {
     HMODULE d3dx = GetModuleHandleA("d3dx9_35.dll");
@@ -305,33 +276,43 @@ static CompileShaderFn FindCompiler(void)
     return d3dx ? (CompileShaderFn)(void *)GetProcAddress(d3dx, "D3DXCompileShader") : NULL;
 }
 
-void ProfileHooksInstall(void)
+static int PrepareProfiler(void)
 {
-    PatchGroup group = { .name = "profiler" };
-
-    if (!g_settings.profile)
-        return;
     g_compile = FindCompiler();
     if (!g_compile) {
         Log("profiler FAILED: no shader compiler\n");
-        return;
+        return 0;
     }
     ProfileInit();
-    HookFunction(&group, ADDR_LOCK, LockHook, LOCK_HEAD, &g_lock);
-    HookFunction(&group, ADDR_LOAD_TEXTURE, LoadTextureHook, LOAD_TEXTURE_HEAD, &g_load_texture);
-    HookFunction(&group, ADDR_BUILD_SHADER, BuildShaderHook, BUILD_SHADER_HEAD, &g_build_shader);
-    HookFunction(&group, ADDR_LIMITER, LimiterHook, LIMITER_HEAD, &g_limiter);
-    PatchCall(&group, ADDR_AREA_LOAD_CALL, AreaLoadHook);
-    PatchValue(&group, ADDR_PUSH_AREA_LOADER + 1, (uint32_t)(uintptr_t)AreaLoadHook);
-    PatchCall(&group, ADDR_AREA_ACTIVATE_CALL, AreaActivateHook);
-    PatchCall(&group, ADDR_AREA_CLEANUP_CALL, AreaCleanupHook);
-    PatchCall(&group, ADDR_MAIN_FRAME_CALL, MainFrameHook);
-    PatchCall(&group, ADDR_CREATE_VS_CALL, CreateVsHook);
-    PatchCall(&group, ADDR_CREATE_PS_CALL, CreatePsHook);
-    PatchCall(&group, ADDR_COMPILE_VS_CALL, CompileHook);
-    PatchCall(&group, ADDR_COMPILE_PS_CALL, CompileHook);
-    PatchCall(&group, ADDR_TEXTURE_EX_CALL, TextureExHook);
-    PatchCall(&group, ADDR_TEXTURE_CALL, TextureHook);
-    PatchCall(&group, ADDR_CUBE_TEXTURE_CALL, CubeTextureHook);
-    FinishPatches(&group);
+    return 1;
 }
+
+static const PatchEntry k_profiler_patches[] = {
+    { SITE(ADDR_LOCK), HOLDS(0x8B, 0x44, 0x24, 0x04, 0x8D, 0x48, 0xFF, 0x83, 0xF9, 0x0B),
+      DETOUR(LockHook, LOCK_HEAD, &g_lock) },
+    { SITE(ADDR_LOAD_TEXTURE), HOLDS(0x83, 0xEC, 0x30, 0xA1, 0x90, 0x4D, 0x85, 0x02, 0x53),
+      DETOUR(LoadTextureHook, LOAD_TEXTURE_HEAD, &g_load_texture) },
+    { SITE(ADDR_BUILD_SHADER), HOLDS(0x83, 0xEC, 0x14, 0x8B, 0x44, 0x24, 0x30, 0x8B, 0x4C, 0x24, 0x28, 0x8B, 0x54,
+            0x24, 0x24),
+      DETOUR(BuildShaderHook, BUILD_SHADER_HEAD, &g_build_shader) },
+    { SITE(ADDR_LIMITER), HOLDS(0x83, 0xEC, 0x20, 0x55, 0x57), DETOUR(LimiterHook, LIMITER_HEAD, &g_limiter) },
+    { SITE(ADDR_AREA_LOAD_CALL), CALLS(ADDR_AREA_LOAD), CALL_TO(AreaLoadHook) },
+    { SITE(ADDR_PUSH_AREA_LOADER), HOLDS(0x68, 0x30, 0x06, 0x56, 0x00), ADDRESS_AT(1, AreaLoadHook) },
+    { SITE(ADDR_AREA_ACTIVATE_CALL), CALLS(ADDR_AREA_ACTIVATE), CALL_TO(AreaActivateHook) },
+    { SITE(ADDR_AREA_CLEANUP_CALL), CALLS(ADDR_AREA_CLEANUP), CALL_TO(AreaCleanupHook) },
+    { SITE(ADDR_MAIN_FRAME_CALL), CALLS(ADDR_MAIN_FRAME), CALL_TO(MainFrameHook) },
+    { SITE(ADDR_CREATE_VS_CALL), CALLS(ADDR_CREATE_VS), CALL_TO(CreateVsHook) },
+    { SITE(ADDR_CREATE_PS_CALL), CALLS(ADDR_CREATE_PS), CALL_TO(CreatePsHook) },
+    { SITE(ADDR_COMPILE_VS_CALL), CALLS(ADDR_COMPILE), CALL_TO(CompileHook) },
+    { SITE(ADDR_COMPILE_PS_CALL), CALLS(ADDR_COMPILE), CALL_TO(CompileHook) },
+    { SITE(ADDR_TEXTURE_EX_CALL), CALLS(ADDR_TEXTURE_EX), CALL_TO(TextureExHook) },
+    { SITE(ADDR_TEXTURE_CALL), CALLS(ADDR_TEXTURE), CALL_TO(TextureHook) },
+    { SITE(ADDR_CUBE_TEXTURE_CALL), CALLS(ADDR_CUBE_TEXTURE), CALL_TO(CubeTextureHook) },
+};
+
+const Feature k_profiler_feature = {
+    .name = "profiler",
+    .setting = &g_settings.profile,
+    PATCHES(k_profiler_patches),
+    .prepare = PrepareProfiler,
+};

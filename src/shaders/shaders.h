@@ -3,14 +3,14 @@
 #include <d3dx9shader.h>
 
 #include "support/common.h"
+#include "support/patch.h"
 
 typedef HRESULT (WINAPI *CompileShaderFn)(const char *source, UINT source_size, const D3DXMACRO *defines,
                                           ID3DXInclude *include, const char *function, const char *profile,
                                           DWORD flags, ID3DXBuffer **shader, ID3DXBuffer **errors,
                                           ID3DXConstantTable **constants);
 
-int CompilerReady(void);
-void CompilerInstall(void);
+extern const Feature k_shader_compiler_feature;
 
 /* Reads the whole cache into memory. Slow (disk, virus scanner): call it last, off the game's thread. */
 void PreloadShaders(void);
