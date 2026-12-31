@@ -49,7 +49,7 @@ build/ShaderCache/shaders.pack: tools/pack_shaders.py $(wildcard ShaderCache/*.b
 
 dist: all build/SagaLAA.exe build/ShaderCache/shaders.pack
 	rm -f build/SagaTweaks.7z
-	cd build && 7z a -bso0 SagaTweaks.7z SagaTweaks.asi SagaLAA.exe ShaderCache ../LICENSE ../LICENSE-freeze-fix
+	cd build && 7z a -bso0 SagaTweaks.7z SagaTweaks.asi SagaLAA.exe ShaderCache ../LICENSE-freeze-fix
 
 clean:
 	rm -rf build
