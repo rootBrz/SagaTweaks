@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #pragma once
 
+#define SETTINGS_SECTION "SagaTweaks"
 #define MAX_RENDER_SCALE 4.0
 
 enum { WINDOW_FULLSCREEN, WINDOW_WINDOWED, WINDOW_BORDERLESS, WINDOW_MODES };
@@ -72,9 +73,12 @@ extern Settings g_settings;
 
 void LoadSettings(const char *ini_path);
 int ReadSetting(const char *key, int fallback);
+int HasSetting(const char *key);
 void SaveSetting(const char *key, int value);
 /* text NULL removes the key. Returns 0 when the ini cannot be written. */
 int SaveSettingText(const char *key, const char *text);
+/* Adds the options the ini does not have yet. */
+void CompleteSettingsFile(const char *path);
 
 #ifdef __cplusplus
 }

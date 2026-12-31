@@ -65,7 +65,7 @@ saved in `mods\priority.ini`.
 
 ## Settings
 
-Everything is saved in `SagaTweaks.ini` next to the exe. For on/off settings, 1 is on.
+Everything is saved in `SagaTweaks.ini` next to the exe. The mod adds missing options to it, with their defaults and a comment. For on/off settings, 1 is on.
 
 | Key | Default | |
 |---|---|---|

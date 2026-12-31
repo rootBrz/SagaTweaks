@@ -6,7 +6,7 @@ Needs `i686-w64-mingw32-gcc` and `i686-w64-mingw32-g++`.
 
 ```
 make         # build/SagaTweaks.asi
-make test    # Wine: loose files, input, shader cache, patching, device caches, ambient occlusion (use -j)
+make test    # Wine: loose files, settings, input, shader cache, patching, device caches, ambient occlusion (use -j)
 make harvest # build/SagaHarvest.asi: explicit offline cache generator
 make dist    # build/SagaTweaks.7z
 ```
@@ -14,7 +14,8 @@ make dist    # build/SagaTweaks.7z
 ## Source layout
 
 `src/main.c` lists the features. Each one has `<Name>Ready()` (are the game's own bytes at the patch sites?) and
-`<Name>Install()`; some also have a `<Name>Frame()`. Settings are read in `src/settings.c`.
+`<Name>Install()`; some also have a `<Name>Frame()`. Settings are read in `src/settings.c`; a new one also
+needs a line in `src/settings_file.c`, which writes it to the ini.
 
 | Directory | Topic |
 |---|---|

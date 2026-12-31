@@ -59,13 +59,16 @@ HEADERS := $(shell find src -name '*.h')
 
 # The tests include the files they test; the rest of what those need is listed here.
 TEST_MODS_SRC := $(SUPPORT) src/probes/profile.c
-TEST_INPUT_SRC := $(SUPPORT) src/settings.c src/probes/input_state.c
+TEST_INPUT_SRC := $(SUPPORT) src/settings.c src/settings_file.c src/probes/input_state.c
 TEST_COMPILER_SRC := $(SUPPORT)
 TEST_PATCH_SRC := $(SUPPORT)
-TEST_FREEZE_OBJ := $(filter build/obj/freeze/%,$(CXX_OBJ)) build/obj/settings.o build/obj/support/log.o
+TEST_FREEZE_OBJ := $(filter build/obj/freeze/%,$(CXX_OBJ)) build/obj/settings.o build/obj/settings_file.o build/obj/support/log.o
 
 build/test_mods.exe: tools/test_mods.c $(TEST_MODS_SRC) $(wildcard src/mods/*.c) $(HEADERS) | build/obj
 	$(CC) $(TEST_CFLAGS) -o $@ $< $(TEST_MODS_SRC)
+
+build/test_settings.exe: tools/test_settings.c src/settings.c src/settings_file.c $(SUPPORT) $(HEADERS) | build/obj
+	$(CC) $(TEST_CFLAGS) -o $@ $< $(SUPPORT)
 
 build/test_input.exe: tools/test_input.c $(TEST_INPUT_SRC) $(wildcard src/input/*.c) $(HEADERS) | build/obj
 	$(CC) $(TEST_CFLAGS) -o $@ $< $(TEST_INPUT_SRC)
@@ -82,9 +85,12 @@ build/test_freeze.exe: tools/test_freeze.cpp $(TEST_FREEZE_OBJ)
 build/test_ambient_occlusion.exe: tools/test_ambient_occlusion.c src/display/ambient_occlusion.c $(SUPPORT) $(HEADERS) | build/obj
 	$(CC) $(TEST_CFLAGS) -o $@ $< $(SUPPORT) -ld3d9 -ldxguid
 
-test: test-mods test-input test-compiler test-patch test-freeze test-ambient-occlusion
+test: test-mods test-settings test-input test-compiler test-patch test-freeze test-ambient-occlusion
 
 test-mods: build/test_mods.exe
+	WINEDEBUG=-all wine $<
+
+test-settings: build/test_settings.exe
 	WINEDEBUG=-all wine $<
 
 test-input: build/test_input.exe
@@ -110,4 +116,4 @@ test-compiler: build/test_compiler.exe build/ShaderCache/shaders.pack
 
 -include $(OBJ:.o=.d) $(CXX_OBJ:.o=.d) build/obj/harvest_tool.d
 
-.PHONY: all dist clean harvest test test-mods test-input test-compiler test-patch test-freeze test-ambient-occlusion
+.PHONY: all dist clean harvest test test-mods test-settings test-input test-compiler test-patch test-freeze test-ambient-occlusion

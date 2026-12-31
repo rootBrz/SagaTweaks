@@ -4,28 +4,34 @@
 #include "support/common.h"
 #include "support/log.h"
 
-#define SECTION "SagaTweaks"
-
 Settings g_settings;
 
 static char g_ini_path[MAX_PATH];
 
 int ReadSetting(const char *key, int fallback)
 {
-    return (int)GetPrivateProfileIntA(SECTION, key, fallback, g_ini_path);
+    return (int)GetPrivateProfileIntA(SETTINGS_SECTION, key, fallback, g_ini_path);
+}
+
+int HasSetting(const char *key)
+{
+    char text[4];
+
+    GetPrivateProfileStringA(SETTINGS_SECTION, key, "\n", text, sizeof text, g_ini_path);
+    return text[0] != '\n';
 }
 
 static double ReadNumber(const char *key, const char *fallback)
 {
     char text[32];
 
-    GetPrivateProfileStringA(SECTION, key, fallback, text, sizeof text, g_ini_path);
+    GetPrivateProfileStringA(SETTINGS_SECTION, key, fallback, text, sizeof text, g_ini_path);
     return atof(text);
 }
 
 int SaveSettingText(const char *key, const char *text)
 {
-    return WritePrivateProfileStringA(SECTION, key, text, g_ini_path);
+    return WritePrivateProfileStringA(SETTINGS_SECTION, key, text, g_ini_path);
 }
 
 void SaveSetting(const char *key, int value)
@@ -155,4 +161,5 @@ void LoadSettings(const char *ini_path)
     g_settings.shader_cache = ReadSetting("ShaderCache", 1);
     LoadDebug();
     LogSettings();
+    CompleteSettingsFile(ini_path);
 }
