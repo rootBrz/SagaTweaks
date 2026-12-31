@@ -28,6 +28,11 @@ Linux.
 - Xbox or PlayStation button icons, separately for each player
 - No more freezes caused by the game looking for controllers
 
+**Cut content**
+- Yoda's hover seat from the first LEGO Star Wars: click the right stick (Y on the keyboard) to get in or out, jump to get out
+- Battle droids have their own blaster sound again
+- The echo in the Dagobah cave, Vader's breathing, and lost sounds of General Grievous, Indiana Jones and the AT-AT
+
 **Mods**
 - Drop files into `mods` to replace the game's own, no unpacking needed
 
@@ -37,7 +42,7 @@ Most options are on the new **Tweaks** page in the main and pause menu.
 
 1. Get the 32-bit `dinput8.dll` from [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) and put it
    next to `LEGOStarWarsSaga.exe`.
-2. Copy `SagaTweaks.asi`, `SagaLAA.exe` and the `ShaderCache` folder there too.
+2. Copy `SagaTweaks.asi`, `SagaLAA.exe` and the `ShaderCache` and `Saucer` folders there too.
 3. On Proton or Wine, set this as the Steam launch option: `WINEDLLOVERRIDES="dinput8=n,b" %command%`
 4. Start the game. It closes once, because the mod replaces the exe with a copy that can use more memory. Start it again
    and you're done. Your original exe is kept as `LEGOStarWarsSaga.exe.sagatweaks-original`.
@@ -74,7 +79,9 @@ Everything is saved in `SagaTweaks.ini` next to the exe. The mod adds missing op
 | `SkipCutscenes` | 1 | Start skips cutscenes |
 | `SaveExtras` | 0 | Extras you turned on stay on the next time you play |
 | `VaderBreathing` | 1 | Darth Vader breathes when he stands still, as in LEGO Star Wars II |
-| `FullHighJump` | 0 | Jar Jar, General Grievous and other high jumpers jump as high in Episodes IV to VI as in I to III. Can skip parts of levels. Restart needed |
+| `FullHighJump` | 1 | Jar Jar, General Grievous and other high jumpers jump as high in Episodes IV to VI as in I to III. Can skip parts of levels. Restart needed |
+| `DarkCave` | 1 | The cave on Dagobah has no glow, which makes it darker, as in LEGO Star Wars II. Restart needed |
+| `Echo` | 1 | Sounds echo in the cave on Dagobah, in one part of Hoth Battle and in one of the asteroid chase, as in LEGO Star Wars II on PlayStation 2. Restart needed |
 | `HotSwitchInput` | 1 | Player 1 follows the last used device |
 | `ButtonPromptsP1`, `ButtonPromptsP2` | 0 | Button icons: 0 auto, 1 Xbox, 2 PlayStation. `ButtonPrompts` sets both |
 | `PromptGlyphs` | 1 | 0 keeps the original button icons |

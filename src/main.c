@@ -129,7 +129,10 @@ static const Feature *const k_features[] = {
     &k_jawa_sound_feature,
     &k_character_sounds_feature,
     &k_indiana_voice_feature,
+    &k_cut_content_feature,
     &k_high_jump_feature,
+    &k_dark_cave_feature,
+    &k_echo_feature,
     &k_shader_compiler_feature,
     &k_area_preload_feature,
     &k_profiler_feature, /* over the two above */

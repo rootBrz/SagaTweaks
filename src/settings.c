@@ -153,7 +153,9 @@ void LoadSettings(const char *ini_path)
     g_settings.skip_cutscenes = ReadSetting("SkipCutscenes", 1);
     g_settings.save_extras = ReadSetting("SaveExtras", 0);
     g_settings.vader_breathing = ReadSetting("VaderBreathing", 1);
-    g_settings.full_high_jump = ReadSetting("FullHighJump", 0);
+    g_settings.full_high_jump = ReadSetting("FullHighJump", 1);
+    g_settings.dark_cave = ReadSetting("DarkCave", 1);
+    g_settings.echo = ReadSetting("Echo", 1);
     LoadInput();
     LoadFramerate();
     LoadDisplay();

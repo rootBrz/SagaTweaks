@@ -40,8 +40,9 @@ build/ShaderCache/shaders.pack: tools/pack_shaders.py $(wildcard ShaderCache/*.b
 	python3 $< ShaderCache $@
 
 dist: all build/SagaLAA.exe build/ShaderCache/shaders.pack
-	rm -f build/SagaTweaks.7z
-	cd build && 7z a -bso0 SagaTweaks.7z SagaTweaks.asi SagaLAA.exe ShaderCache
+	rm -rf build/SagaTweaks.7z build/Saucer
+	cp -r Saucer build/
+	cd build && 7z a -bso0 SagaTweaks.7z SagaTweaks.asi SagaLAA.exe ShaderCache Saucer
 
 clean:
 	rm -rf build
@@ -77,7 +78,22 @@ build/test_freeze.exe: tools/test_freeze.c src/freeze/freeze.c $(TEST_FREEZE_SRC
 build/test_ambient_occlusion.exe: tools/test_ambient_occlusion.c src/display/ambient_occlusion.c $(SUPPORT) $(HEADERS) | build/obj
 	$(CC) $(TEST_CFLAGS) -o $@ $< $(SUPPORT) -ld3d9 -ldxguid
 
-test: test-mods test-settings test-input test-compiler test-patch test-freeze test-ambient-occlusion
+build/test_seat_motion.exe: tools/test_seat_motion.c src/features/seat_motion.c $(SUPPORT) $(HEADERS) | build/obj
+	$(CC) $(TEST_CFLAGS) -o $@ $< $(SUPPORT)
+
+build/test_echo.exe: tools/test_echo.c src/features/echo.c $(SUPPORT) $(HEADERS) | build/obj
+	$(CC) $(TEST_CFLAGS) -o $@ $< $(SUPPORT)
+
+test: test-echo test-seat-motion test-mods test-settings test-input test-compiler test-patch test-freeze test-ambient-occlusion
+
+# It looks for Saucer beside its exe.
+test-seat-motion: build/test_seat_motion.exe
+	mkdir -p build/Saucer
+	cp Saucer/*.ani build/Saucer/
+	WINEDEBUG=-all wine $<
+
+test-echo: build/test_echo.exe
+	WINEDEBUG=-all wine $<
 
 test-mods: build/test_mods.exe
 	WINEDEBUG=-all wine $<
@@ -108,4 +124,4 @@ test-compiler: build/test_compiler.exe build/ShaderCache/shaders.pack
 
 -include $(OBJ:.o=.d) build/obj/harvest_tool.d
 
-.PHONY: all dist clean harvest test test-mods test-settings test-input test-compiler test-patch test-freeze test-ambient-occlusion
+.PHONY: all dist clean harvest test test-echo test-seat-motion test-mods test-settings test-input test-compiler test-patch test-freeze test-ambient-occlusion

@@ -2,6 +2,7 @@
 #include "features/features.h"
 
 #include "game/character.h"
+#include "game/text_file.h"
 #include "settings.h"
 #include "support/patch.h"
 
@@ -205,21 +206,13 @@ const Feature k_character_sounds_feature = {
 
 /* ===== Indiana Jones's voice ===== */
 
-#define ADDR_READ_LINE 0x004FC5B0
-
-typedef struct TextFile {
-    uint8_t unknown_0[0x50C];
-    char *line;
-} TextFile;
-CHECK_FIELD(TextFile, line, 0x50C);
-
 /* Both in the function that reads Audio.cfg. */
 static const uintptr_t k_sound_list_reads[] = { 0x006520D0, 0x006520FE };
 
 /* Audio.cfg says IJ__Grunt, IJ__Hurt and IJ__Death, his character file and the wav files IJ_Grunt and so on. */
 static int __cdecl ReadSoundListLine(TextFile *file)
 {
-    int result = CDECL_FN(int, ADDR_READ_LINE, TextFile *)(file);
+    int result = GameReadLine(file);
     char *name = file->line;
 
     while ((name = strstr(name, "IJ__")) != NULL) {
@@ -252,6 +245,41 @@ const Feature k_high_jump_feature = {
     .name = "full high jump",
     .setting = &g_settings.full_high_jump,
     PATCHES(k_high_jump_patches),
+};
+
+/* ===== The cave on Dagobah ===== */
+
+/* LEGO Star Wars II has no glow in this level. Here it brightens the whole picture. */
+#define ADDR_LOAD_GLOW 0x006412B0
+
+typedef struct Glow {
+    uint8_t unknown_0[20];
+    float strength;
+    uint8_t unknown_24[80];
+    float last_strength; /* what the game blends from */
+} Glow;
+CHECK_FIELD(Glow, strength, 20);
+CHECK_FIELD(Glow, last_strength, 104);
+
+static Glow *__cdecl LoadGlow(const char *path, void *memory)
+{
+    static const char cave[] = "\\dagobah_d.bur";
+    Glow *glow = CDECL_FN(Glow *, ADDR_LOAD_GLOW, const char *, void *)(path, memory);
+    size_t length = strlen(path);
+
+    if (length >= sizeof cave - 1 && !_stricmp(path + length - (sizeof cave - 1), cave))
+        glow->strength = glow->last_strength = 0;
+    return glow;
+}
+
+static const PatchEntry k_dark_cave_patches[] = {
+    { SITE(0x005959E0), CALLS(ADDR_LOAD_GLOW), CALL_TO(LoadGlow) },
+};
+
+const Feature k_dark_cave_feature = {
+    .name = "dark cave on Dagobah",
+    .setting = &g_settings.dark_cave,
+    PATCHES(k_dark_cave_patches),
 };
 
 /* ===== Speed blur ===== */

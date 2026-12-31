@@ -3,25 +3,39 @@
 #include "support/common.h"
 
 typedef struct CharacterData {
-    uint8_t unknown_0[36];
+    uint8_t unknown_0[20];
+    float tiptoe_speed;
+    uint8_t unknown_24[4];
+    float run_speed;
+    uint8_t unknown_32[4];
     float gravity; /* negative */
-    uint8_t unknown_40[192];
+    uint8_t unknown_40[188];
+    int16_t shoot_sound; /* -1 = the one of the weapon */
+    uint8_t unknown_230[2];
     int16_t idle_sound; /* -1 = none */
     uint8_t unknown_234[52];
     uint8_t idle_pause;
 } CharacterData;
+CHECK_FIELD(CharacterData, tiptoe_speed, 20);
+CHECK_FIELD(CharacterData, run_speed, 28);
 CHECK_FIELD(CharacterData, gravity, 36);
+CHECK_FIELD(CharacterData, shoot_sound, 0xE4);
 CHECK_FIELD(CharacterData, idle_sound, 0xE8);
 CHECK_FIELD(CharacterData, idle_pause, 0x11E);
 
 typedef struct CharacterType {
     uint8_t unknown_0[4];
     uint8_t flags;
-    uint8_t unknown_5[31];
-    const CharacterData *data;
+    uint8_t unknown_5[7];
+    const char *name; /* of its files */
+    uint8_t unknown_16[20];
+    CharacterData *data;
+    uint8_t unknown_40[36];
 } CharacterType;
 CHECK_FIELD(CharacterType, flags, 4);
+CHECK_FIELD(CharacterType, name, 12);
 CHECK_FIELD(CharacterType, data, 36);
+CHECK_SIZE(CharacterType, 76);
 
 #define TYPE_HOVER_JUMP 0x40 /* astromech droids */
 
@@ -40,10 +54,32 @@ CHECK_FIELD(Crank, flags, 132);
 typedef struct PadInput {
     uint8_t unknown_0[4];
     uint32_t buttons;
+    uint8_t unknown_8[32];
+    float stick; /* how far it is pushed, as a speed of the character */
 } PadInput;
+CHECK_FIELD(PadInput, stick, 40);
+
+/* Times are in frames of 1/30 s and count from 1. */
+typedef struct AnimationState {
+    float time;
+    uint8_t unknown_4[4];
+    float blend_time;
+    float blend_length;
+    float from_time;
+    float to_time;
+    uint8_t unknown_24[25];
+    uint8_t blends;
+    int16_t from;
+    int16_t to;
+    int16_t animation; /* while it does not blend */
+} AnimationState;
+CHECK_FIELD(AnimationState, blends, 49);
+CHECK_FIELD(AnimationState, animation, 54);
 
 typedef struct Character {
-    uint8_t unknown_0[84];
+    uint8_t unknown_0[66];
+    int16_t animation; /* the one to play next */
+    uint8_t unknown_68[16];
     const CharacterType *type;
     uint8_t unknown_88[4];
     float position[3];
@@ -52,7 +88,11 @@ typedef struct Character {
     float unknown_132;
     uint8_t unknown_136[32];
     float height_scale;
-    uint8_t unknown_172[232];
+    uint8_t unknown_172[12];
+    float matrix[16];
+    uint8_t unknown_248[64];
+    float reflection[16];
+    uint8_t unknown_376[28];
     float unknown_404;
     uint8_t unknown_408[4];
     float sound_position[3];
@@ -83,9 +123,12 @@ typedef struct Character {
     const PadInput *input;
     uint8_t unknown_3240[284];
     float wall_push_time;
-    uint8_t unknown_3528[106];
+    uint8_t unknown_3528[90];
+    uint8_t saber_flags;
+    uint8_t unknown_3619[15];
     int8_t hover_phase;
-    uint8_t unknown_3635[185];
+    int8_t saber_move;
+    uint8_t unknown_3636[184];
     uint32_t script_flags;
     uint8_t unknown_3824[256];
     float height_offset;
@@ -94,11 +137,14 @@ typedef struct Character {
     int16_t id; /* of its type */
     uint8_t unknown_4198[114];
 } Character;
+CHECK_FIELD(Character, animation, 66);
 CHECK_FIELD(Character, type, 84);
 CHECK_FIELD(Character, position, 92);
 CHECK_FIELD(Character, velocity, 104);
 CHECK_FIELD(Character, unknown_132, 132);
 CHECK_FIELD(Character, height_scale, 168);
+CHECK_FIELD(Character, matrix, 184);
+CHECK_FIELD(Character, reflection, 312);
 CHECK_FIELD(Character, unknown_404, 404);
 CHECK_FIELD(Character, sound_position, 412);
 CHECK_FIELD(Character, flags, 508);
@@ -114,7 +160,9 @@ CHECK_FIELD(Character, state, 1973);
 CHECK_FIELD(Character, unknown_1976, 1976);
 CHECK_FIELD(Character, input, 3236);
 CHECK_FIELD(Character, wall_push_time, 3524);
+CHECK_FIELD(Character, saber_flags, 3618);
 CHECK_FIELD(Character, hover_phase, 3634);
+CHECK_FIELD(Character, saber_move, 3635);
 CHECK_FIELD(Character, script_flags, 3820);
 CHECK_FIELD(Character, height_offset, 4080);
 CHECK_FIELD(Character, sweep_flags, 4176);
@@ -124,6 +172,9 @@ CHECK_SIZE(Character, 4312);
 #define CHARACTER_PLAYED 0x80 /* flags: a player controls it */
 #define CHARACTER_BOSS   0x8000000 /* script_flags: set by the script command SetBoss */
 #define STATE_JUMPING    0
+
+#define SABER_OUT          1 /* saber_flags */
+#define SABER_PUTTING_AWAY 2 /* saber_move */
 
 #define HOVER_RISING  1
 #define HOVER_FALLING 3
@@ -188,6 +239,11 @@ CHECK_FIELD(AnimationEffect, sound, 0x28);
 #define ANIMATION_IDLE        1
 #define ANIMATION_WEAPON_IDLE 25
 #define ANIMATION_BLOCK_1     26
+static inline const AnimationState *AnimationStateOf(const Character *character)
+{
+    return (const AnimationState *)((const uint8_t *)character + 8);
+}
+
 static inline int GameAnimationOf(const Character *character)
 {
     return CDECL_FN(int, 0x0062F1A0, const void *)((const uint8_t *)character + 8);

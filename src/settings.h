@@ -14,6 +14,8 @@ typedef struct Settings {
     int save_extras;
     int vader_breathing;
     int full_high_jump;
+    int dark_cave;
+    int echo;
 
     int hot_switch;
     int start_button; /* on a gamepad the game has no layout for */
