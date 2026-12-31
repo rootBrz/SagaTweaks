@@ -2,6 +2,10 @@
 
 Each release needs a `## <version>` section here matching `VERSION`. The release workflow publishes that section as the GitHub release notes and fails if it is missing.
 
+## 3.0.1
+
+- Changed: Ambient Occlusion is on by default. If you already used 3.0, turn it on in Effects Settings.
+
 ## 3.0
 
 - Restored: Yoda's hover seat from the first LEGO Star Wars. Click the right stick (Y on the keyboard) to get in or out, or jump to get out. When updating, copy the new `Saucer` folder too.

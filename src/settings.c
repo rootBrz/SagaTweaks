@@ -101,7 +101,7 @@ static void LoadDisplay(void)
     if (g_settings.render_scale != 1.0 && g_settings.window_mode == WINDOW_FULLSCREEN)
         g_settings.window_mode = WINDOW_BORDERLESS; /* a scaled backbuffer needs a windowed device */
     g_settings.effects_quality = ValidEffectsQuality(ReadSetting("EffectsQuality", 1));
-    g_settings.ambient_occlusion = ReadSetting("AmbientOcclusion", 0);
+    g_settings.ambient_occlusion = ReadSetting("AmbientOcclusion", 1);
     g_settings.fix_aspect = ReadSetting("FixAspect", 1);
     g_settings.fix_title_aspect = ReadSetting("FixTitleAspect", 1);
     g_settings.cutscene_fov = ReadSetting("CutsceneFOV", 1);
