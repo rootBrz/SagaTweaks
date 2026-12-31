@@ -1,7 +1,7 @@
 name: continuous
 
-# Builds every push to main and replaces the "vnext" prerelease with the result.
-# GitHub seems to sort releases of one day by tag: this name comes before the versions.
+# Builds every push to main and replaces the "v999.0.0-dev" prerelease with the result.
+# GitHub lists releases by the day of their commit (UTC), then by version: this tag stays on top, also on release days.
 on:
   push:
     branches: [main]
@@ -44,8 +44,8 @@ jobs:
         run: |
           printf 'Latest build of main, commit %s. It may be unstable.\n\n%s\n' \
             "$GITHUB_SHA" "$(git log -1 --format=%s)" > notes.md
-          if gh release view vnext > /dev/null 2>&1; then
-            gh release delete vnext --cleanup-tag --yes
+          if gh release view v999.0.0-dev > /dev/null 2>&1; then
+            gh release delete v999.0.0-dev --cleanup-tag --yes
           fi
-          gh release create vnext build/SagaTweaks.7z --target "$GITHUB_SHA" \
+          gh release create v999.0.0-dev build/SagaTweaks.7z --target "$GITHUB_SHA" \
             --title "Continuous build" --notes-file notes.md --prerelease --latest=false
