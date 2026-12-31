@@ -2,6 +2,7 @@
 #include "features/features.h"
 
 #include "game/character.h"
+#include "settings.h"
 #include "support/patch.h"
 
 /* ===== Hover attack ===== */
@@ -52,6 +53,63 @@ void JawaSoundInstall(void)
     PatchGroup group = { .name = "Jawa idle sound" };
 
     PatchCall(&group, ADDR_JAWA_SOUND_CALL, PlaySoundOfType);
+    FinishPatches(&group);
+}
+
+/* ===== Vader's breathing ===== */
+
+/* The game loads the breathing with Darth Vader, but nothing plays it. */
+static void __cdecl IdleUpdateWithBreathing(Character *character)
+{
+    int breathing;
+
+    GameIdleUpdate(character);
+    if (character->id != game_darth_vader_id)
+        return;
+    breathing = GameFindSample("VaderBreatheLp");
+    if (breathing == NO_SOUND)
+        return;
+    game_samples[breathing].pitch_random = 0.0f;
+    game_samples[breathing].volume_random = 0.0f;
+    GamePlaySampleAt(breathing, character->position);
+}
+
+/* A character out of view gets the full update every tenth frame, and the second call on the others. */
+static const uintptr_t k_idle_updates[] = { 0x00418B98, 0x00435465 };
+
+int VaderBreathingReady(void)
+{
+    return AreCallsTo(k_idle_updates, COUNT(k_idle_updates), ADDR_IDLE_UPDATE);
+}
+
+void VaderBreathingInstall(void)
+{
+    PatchGroup group = { .name = "Vader breathing" };
+
+    if (!g_settings.vader_breathing)
+        return;
+    PatchCalls(&group, k_idle_updates, COUNT(k_idle_updates), IdleUpdateWithBreathing);
+    FinishPatches(&group);
+}
+
+/* ===== High jump ===== */
+
+/* fld 0.75: the height of high jumps outside Episodes I to III, where it is 1.14 */
+#define ADDR_LOW_HIGH_JUMP    0x0048FC1C
+#define ADDR_FULL_JUMP_HEIGHT 0x0075AC30
+
+int HighJumpReady(void)
+{
+    return SITE_HOLDS(ADDR_LOW_HIGH_JUMP, 0xD9, 0x05, 0xE4, 0x18, 0x75, 0x00);
+}
+
+void HighJumpInstall(void)
+{
+    PatchGroup group = { .name = "full high jump" };
+
+    if (!g_settings.full_high_jump)
+        return;
+    PatchVariable(&group, ADDR_LOW_HIGH_JUMP, (const void *)ADDR_FULL_JUMP_HEIGHT);
     FinishPatches(&group);
 }
 

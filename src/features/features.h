@@ -20,5 +20,11 @@ void HoverAttackFrame(void);
 int JawaSoundReady(void);
 void JawaSoundInstall(void);
 
+int VaderBreathingReady(void);
+void VaderBreathingInstall(void);
+
+int HighJumpReady(void);
+void HighJumpInstall(void);
+
 int SpeedBlurReady(void);
 void SpeedBlurInstall(void);

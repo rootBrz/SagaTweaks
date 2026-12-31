@@ -67,6 +67,8 @@ static const Feature k_features[] = {
     { "extras", ExtrasReady, ExtrasInstall },
     { "speed blur", SpeedBlurReady, SpeedBlurInstall },
     { "Jawa sound", JawaSoundReady, JawaSoundInstall },
+    { "Vader breathing", VaderBreathingReady, VaderBreathingInstall },
+    { "high jump", HighJumpReady, HighJumpInstall },
     { "shader compiler", CompilerReady, CompilerInstall },
     { "area preload", PreloadReady, PreloadInstall },
     { "profiler", ProfileHooksReady, ProfileHooksInstall }, /* over the two above */

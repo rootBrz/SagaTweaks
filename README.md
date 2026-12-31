@@ -73,6 +73,8 @@ Everything is saved in `SagaTweaks.ini` next to the exe. The mod adds missing op
 | `SkipTitle` | 1 | Skip the "Press any button" screen |
 | `SkipCutscenes` | 1 | Start skips cutscenes |
 | `SaveExtras` | 0 | Extras you turned on stay on the next time you play |
+| `VaderBreathing` | 1 | Darth Vader breathes |
+| `FullHighJump` | 0 | Jar Jar, General Grievous and other high jumpers jump as high in Episodes IV to VI as in I to III. Can skip parts of levels. Restart needed |
 | `HotSwitchInput` | 1 | Player 1 follows the last used device |
 | `ButtonPromptsP1`, `ButtonPromptsP2` | 0 | Button icons: 0 auto, 1 Xbox, 2 PlayStation. `ButtonPrompts` sets both |
 | `PromptGlyphs` | 1 | 0 keeps the original button icons |

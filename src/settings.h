@@ -12,6 +12,8 @@ typedef struct Settings {
     int skip_title;
     int skip_cutscenes;
     int save_extras;
+    int vader_breathing;
+    int full_high_jump;
 
     int hot_switch;
     int start_button; /* on a gamepad the game has no layout for */

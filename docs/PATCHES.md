@@ -301,6 +301,12 @@ Speed Blur could not be kept off: the start-up code (sub_6DBB30) calls sub_6DB06
 
 Jawas made a menu sound every few seconds: their update (sub_4B3B80, also the type at word_7F1A30) ends with sub_547CB0(character, 0, 0.0), the idle sound routine with sound 0 of the table, where the common update sub_4B6B80 passes the sound and the pause of the character's type (type + 0x24: word +0xE8, -1 = none; byte +0x11E). The call now does what the common update does.
 
+Darth Vader's breathing: his character file lists the loops VaderBreatheLp and VaderBreatheLpFar (same wav) under sfx_misc, which only makes the game load them (list built around 0x4BFB9B). No code, level script, .sfx emitter or level text plays them. Other characters' loops are hard-coded in their update (GeonWingsLp in sub_4B65F0, Probot_EngLp in sub_4B5EF0). The loop is now refreshed next to the idle update sub_4B6B80, at both of its per-tick calls: 0x418B98 in the full update sub_416D60 and 0x435465 in sub_434A20, for the frames where a character out of view is skipped (it gets 1 in 10). A loop stops 133 ms (dword_810DC8) after its last refresh. sub_650F20 rolls pitch_rnd and volume_rnd on every call, so both are cleared, or the pitch would change every frame. The id is compared (character + 4196, word_7F199C) and not the sample list, because ANAKIN_VADER.TXT lists the sample too. In Dagobah_D Vader waits at VADER_OFFSCREEN, 4 units from the fight, and sounds carry 15.
+
+There is no reverb to turn back on: the exe has the DirectSound effect GUIDs only as unreferenced SDK constants, no EAX, and no reverb or echo setting in its level keywords.
+
+High jump: characters with high_jump (Jar Jar, Grievous, Bodyguard, Captain Tarpals, Gungan) jump to the height in flt_802D94, which sub_48F9B0 sets when a level starts: 1.14 in episodes I to III (or when dword_93B324 is set), 0.75 otherwise. `FullHighJump` makes it 1.14 everywhere.
+
 ## Areas and grass
 
 `src/areas/`

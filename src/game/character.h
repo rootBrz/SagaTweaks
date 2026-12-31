@@ -86,7 +86,9 @@ typedef struct Character {
     uint8_t unknown_3635[445];
     float height_offset;
     uint8_t unknown_4084[92];
-    uint8_t sweep_flags[136];
+    uint8_t sweep_flags[20];
+    int16_t id; /* of its type */
+    uint8_t unknown_4198[114];
 } Character;
 CHECK_FIELD(Character, type, 84);
 CHECK_FIELD(Character, position, 92);
@@ -110,6 +112,7 @@ CHECK_FIELD(Character, wall_push_time, 3524);
 CHECK_FIELD(Character, hover_phase, 3634);
 CHECK_FIELD(Character, height_offset, 4080);
 CHECK_FIELD(Character, sweep_flags, 4176);
+CHECK_FIELD(Character, id, 4196);
 CHECK_SIZE(Character, 4312);
 
 #define CHARACTER_PLAYED 0x80 /* flags: a player controls it */
@@ -123,6 +126,7 @@ CHECK_SIZE(Character, 4312);
 #define game_players         ARRAY_AT(Character *, 0x0093D7F0)
 #define game_character_count AT(int, 0x0093D500)
 #define game_characters      AT(Character *, 0x0093D504)
+#define game_darth_vader_id  AT(const int16_t, 0x007F199C)
 #define game_state_cranking  AT(int, 0x00802850) /* the id of that state, -1 = none */
 
 static inline int IsPlayed(const Character *character) { return character && (character->flags & CHARACTER_PLAYED); }
@@ -139,6 +143,31 @@ static inline void GameIdleSound(Character *character, int sound, float pause)
 {
     CDECL_FN(void, 0x00547CB0, Character *, int, float)(character, sound, pause);
 }
+
+/* An entry of Audio.cfg. */
+typedef struct Sample {
+    uint8_t unknown_0[28];
+    float pitch_random; /* rolled on every call, also for a loop that already plays */
+    float volume_random;
+    uint8_t unknown_36[28];
+} Sample;
+CHECK_FIELD(Sample, pitch_random, 28);
+CHECK_FIELD(Sample, volume_random, 32);
+CHECK_SIZE(Sample, 64);
+
+#define game_samples AT(Sample *, 0x02947B74)
+
+/* The index of a sample, -1 = none. */
+static inline int GameFindSample(const char *name) { return CDECL_FN(int, 0x00650DC0, const char *)(name); }
+
+/* A loop stops 133 ms after the last call with the same position pointer. */
+static inline void GamePlaySampleAt(int sample, const float *position)
+{
+    CDECL_FN(void, 0x00681E90, int, const float *)(sample, position);
+}
+
+#define ADDR_IDLE_UPDATE 0x004B6B80
+static inline void GameIdleUpdate(Character *character) { CDECL_FN(void, ADDR_IDLE_UPDATE, Character *)(character); }
 
 typedef struct ObstacleAnimation {
     uint8_t unknown_0[12];
