@@ -81,10 +81,17 @@ build/test_ambient_occlusion.exe: tools/test_ambient_occlusion.c src/display/amb
 build/test_seat_motion.exe: tools/test_seat_motion.c src/features/seat_motion.c $(SUPPORT) $(HEADERS) | build/obj
 	$(CC) $(TEST_CFLAGS) -o $@ $< $(SUPPORT)
 
+# Its own code must not be where the game's is.
+build/test_yoda.exe: tools/test_yoda.c src/features/cut_content.c src/features/seat_motion.c $(SUPPORT) $(HEADERS) | build/obj
+	$(CC) $(TEST_CFLAGS) -Wl,--image-base,0x10000000 -o $@ $< src/features/seat_motion.c $(SUPPORT)
+
 build/test_echo.exe: tools/test_echo.c src/features/echo.c $(SUPPORT) $(HEADERS) | build/obj
 	$(CC) $(TEST_CFLAGS) -o $@ $< $(SUPPORT) -ldxguid
 
-test: test-echo test-seat-motion test-mods test-settings test-input test-compiler test-patch test-freeze test-ambient-occlusion
+test: test-yoda test-echo test-seat-motion test-mods test-settings test-input test-compiler test-patch test-freeze test-ambient-occlusion
+
+test-yoda: build/test_yoda.exe
+	WINEDEBUG=-all wine $<
 
 # It looks for Saucer beside its exe.
 test-seat-motion: build/test_seat_motion.exe
@@ -124,4 +131,4 @@ test-compiler: build/test_compiler.exe build/ShaderCache/shaders.pack
 
 -include $(OBJ:.o=.d) build/obj/harvest_tool.d
 
-.PHONY: all dist clean harvest test test-echo test-seat-motion test-mods test-settings test-input test-compiler test-patch test-freeze test-ambient-occlusion
+.PHONY: all dist clean harvest test test-yoda test-echo test-seat-motion test-mods test-settings test-input test-compiler test-patch test-freeze test-ambient-occlusion

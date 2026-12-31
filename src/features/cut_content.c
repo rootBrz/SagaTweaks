@@ -133,6 +133,7 @@ static void THISCALL ListVisitors(int16_t *models)
 /* ===== Sitting ===== */
 
 #define PLAYERS            2
+#define BUTTON_LEFT_STICK  0x200
 #define BUTTON_RIGHT_STICK 0x400
 
 #define ANIMATION_TIPTOE       4 /* Yoda's walk */
@@ -181,18 +182,21 @@ static int PlayerOf(const Character *character)
     return player;
 }
 
-/* The keyboard layouts have no key for the right stick. */
-static int SwitchHeld(const Character *yoda, int player)
+/* The keyboard layouts have no keys for a click of the sticks. */
+static int SwitchHeld(const Character *yoda, int player, uint32_t button, int key)
 {
     if (IsGamepad(game_slots[player].device))
-        return (yoda->input->buttons & BUTTON_RIGHT_STICK) != 0;
-    return (GetAsyncKeyState('Y') & 0x8000) && GetForegroundWindow() == game_window;
+        return (yoda->input->buttons & button) != 0;
+    return (GetAsyncKeyState(key) & 0x8000) && GetForegroundWindow() == game_window;
 }
 
+#define ADDR_JUMP          0x00562570
+#define JUMP_CAN_BACKFLIP  2 /* flags */
+
 /* The last arguments are those of the game's call for Jedi. */
-static void GameJump(Character *character, int pressed, int held, int kind, int a, int b, int c)
+static void GameJump(Character *character, int pressed, int held, int flags, int attack, int a, int b)
 {
-    CDECL_FN(void, 0x00562570, Character *, int, int, int, int, int, int)(character, pressed, held, kind, a, b, c);
+    CDECL_FN(void, ADDR_JUMP, Character *, int, int, int, int, int, int)(character, pressed, held, flags, attack, a, b);
 }
 
 static void GamePutSaberAway(Character *character, int with_sound)
@@ -206,12 +210,29 @@ static void GamePutSaberAway(Character *character, int with_sound)
 
 static int (__cdecl *g_has_no_sabers)(const Character *);
 
+#define game_dagobah_levels ((const int *)0x0087B238) /* Dagobah_A to Dagobah_E */
+#define DAGOBAH_LEVELS      5
+#define game_free_play      AT(const int, 0x0093B2A4) /* also in challenges; 0 in Story and Super Story */
+
+/* No seat and no hops there. The switches stay as they are for the next level. */
+static int InDagobahStory(void)
+{
+    int level = LevelOf(game_current_area);
+    int i;
+
+    for (i = 0; i < DAGOBAH_LEVELS; i++) {
+        if (!game_free_play && level && level == game_dagobah_levels[i])
+            return 1;
+    }
+    return 0;
+}
+
 /* Yoda stands up to fight. */
 static int __cdecl SitsOrHasNoSabers(const Character *character)
 {
     if (!IsYoda(character))
         return g_has_no_sabers(character);
-    return g_sits && IsLoaded(g_seat_id) &&
+    return g_sits && IsLoaded(g_seat_id) && !InDagobahStory() &&
            (!(character->saber_flags & SABER_OUT) || character->saber_move == SABER_PUTTING_AWAY);
 }
 
@@ -237,9 +258,9 @@ static void SwitchSeat(Character *yoda)
     int player = PlayerOf(yoda);
     int held, jumping;
 
-    if (player == PLAYERS || !IsPlayed(yoda) || !yoda->input)
+    if (player == PLAYERS || !IsPlayed(yoda) || !yoda->input || InDagobahStory())
         return;
-    held = SwitchHeld(yoda, player);
+    held = SwitchHeld(yoda, player, BUTTON_RIGHT_STICK, 'Y');
     jumping = yoda->state == STATE_JUMPING;
     if (jumping && !was_jumping[player] && SitsOrHasNoSabers(yoda)) {
         GetOut(yoda);
@@ -340,6 +361,77 @@ static void __cdecl AnimateJedi(Character *character)
     Float(character);
     if (IsSeated(GameAnimationOf(character)))
         PlayAt("Yoda_HoverLp", character->position);
+}
+
+/* ===== Hopping ===== */
+
+/* In the first game Yoda does not walk with his lightsaber out: whenever he touches the ground he jumps on, with one
+ * of three spins. The Complete Saga still has them, as run, run2 and run3. Here it is a switch, lightsaber or not. */
+static const int16_t k_spins[] = { 3, 23, 29 };
+
+/* The first game's speed; the game has 1.2 in its code. No macro: x87 code would compare it unrounded. */
+static const float k_hop_scale = 1.66f / 1.2f;
+
+static int g_hops; /* all Yodas, as g_sits */
+
+static void GameStartAnimation(Character *character, int animation)
+{
+    CDECL_FN(void *, 0x0062E650, void *, int)((uint8_t *)character + 8, animation);
+}
+
+static int Hops(void) { return g_hops && !InDagobahStory(); }
+
+static int Spins(const Character *yoda)
+{
+    int animation = yoda->air_animation;
+
+    return yoda->state == STATE_JUMPING &&
+           (animation == k_spins[0] || animation == k_spins[1] || animation == k_spins[2]);
+}
+
+static void SwitchHops(const Character *yoda)
+{
+    static int was_held[PLAYERS];
+    int player = PlayerOf(yoda);
+    int held;
+
+    if (player == PLAYERS)
+        return;
+    held = SwitchHeld(yoda, player, BUTTON_LEFT_STICK, 'T');
+    if (held && !was_held[player] && !InDagobahStory() && !SitsOrHasNoSabers(yoda))
+        g_hops = !g_hops;
+    was_held[player] = held;
+}
+
+static void SetHopSpeed(CharacterData *data)
+{
+    static float stock;
+
+    if (data->jump_move_scale != k_hop_scale)
+        stock = data->jump_move_scale;
+    data->jump_move_scale = Hops() ? k_hop_scale : stock;
+}
+
+static void __cdecl JumpJedi(Character *character, int pressed, int held, int flags, int attack, int a, int b)
+{
+    int hops = 0;
+
+    if (IsYoda(character) && IsPlayed(character) && character->input) {
+        SwitchHops(character);
+        SetHopSpeed(character->type->data);
+        /* A strike ends the spin. The game starts it later in this tick, but only for those on the ground. */
+        if (attack && Spins(character) && (character->saber_flags & SABER_OUT)) {
+            character->state = STATE_NONE;
+            character->on_ground = 1;
+        }
+        hops = Hops() && !pressed && !attack && character->state == STATE_NONE && character->on_ground &&
+               character->input->stick > 0 && !SitsOrHasNoSabers(character);
+    }
+    GameJump(character, pressed || hops, held, hops ? flags & ~JUMP_CAN_BACKFLIP : flags, attack, a, b);
+    if (hops && character->state == STATE_JUMPING) {
+        character->air_animation = k_spins[GameRandom() * COUNT(k_spins) / 65536];
+        GameStartAnimation(character, character->air_animation);
+    }
 }
 
 /* ===== Drawing the seat ===== */
@@ -489,6 +581,7 @@ static const PatchEntry k_cut_content_patches[] = {
       DETOUR(AnimateJedi, ANIMATE_JEDI_HEAD, &g_animate_jedi) },
     { SITE(ADDR_HAS_NO_SABERS), HOLDS(0x8B, 0x44, 0x24, 0x04, 0x66, 0x8B, 0x88, 0x64, 0x10, 0x00, 0x00),
       DETOUR(SitsOrHasNoSabers, HAS_NO_SABERS_HEAD, &g_has_no_sabers) },
+    { SITE(0x004B364C), CALLS(ADDR_JUMP), CALL_TO(JumpJedi) },
     { SITE(0x0041F523), CALLS(ADDR_DRAW_CHARACTER), CALL_TO(DrawCharacter) },
     { SITES(k_draws), CALLS(ADDR_DRAW_ATTACHMENTS), CALL_TO(DrawAttachments) },
 };

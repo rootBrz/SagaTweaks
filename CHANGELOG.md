@@ -2,6 +2,11 @@
 
 Each release needs a `## <version>` section here matching `VERSION`. The release workflow publishes that section as the GitHub release notes and fails if it is missing.
 
+## Unreleased
+
+- Restored: Yoda's hops from the first LEGO Star Wars. Click the left stick (T on the keyboard) and he spins from jump to jump instead of walking. Click again to walk. Not available on Dagobah in Story and Super Story.
+- Changed: Yoda's hover seat is not available on Dagobah in Story and Super Story.
+
 ## 3.0.1
 
 - Changed: Ambient Occlusion is on by default. If you already used 3.0, turn it on in Effects Settings.

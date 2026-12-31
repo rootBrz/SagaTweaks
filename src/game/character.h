@@ -9,7 +9,9 @@ typedef struct CharacterData {
     float run_speed;
     uint8_t unknown_32[4];
     float gravity; /* negative */
-    uint8_t unknown_40[188];
+    uint8_t unknown_40[92];
+    float jump_move_scale; /* jump_move_speed_scale */
+    uint8_t unknown_136[92];
     int16_t shoot_sound; /* -1 = the one of the weapon */
     uint8_t unknown_230[2];
     int16_t idle_sound; /* -1 = none */
@@ -19,6 +21,7 @@ typedef struct CharacterData {
 CHECK_FIELD(CharacterData, tiptoe_speed, 20);
 CHECK_FIELD(CharacterData, run_speed, 28);
 CHECK_FIELD(CharacterData, gravity, 36);
+CHECK_FIELD(CharacterData, jump_move_scale, 132);
 CHECK_FIELD(CharacterData, shoot_sound, 0xE4);
 CHECK_FIELD(CharacterData, idle_sound, 0xE8);
 CHECK_FIELD(CharacterData, idle_pause, 0x11E);
@@ -112,7 +115,9 @@ typedef struct Character {
     float crawl_duration;
     uint8_t unknown_1928[16];
     Crank *crank;
-    uint8_t unknown_1948[23];
+    uint8_t unknown_1948[14];
+    int16_t air_animation; /* of the jump */
+    uint8_t unknown_1964[7];
     int8_t crawl_from;
     int8_t crawl_to;
     int8_t state;
@@ -155,6 +160,7 @@ CHECK_FIELD(Character, unknown_1868, 1868);
 CHECK_FIELD(Character, crawl_time, 1916);
 CHECK_FIELD(Character, crawl_duration, 1924);
 CHECK_FIELD(Character, crank, 1944);
+CHECK_FIELD(Character, air_animation, 1962);
 CHECK_FIELD(Character, crawl_from, 1971);
 CHECK_FIELD(Character, state, 1973);
 CHECK_FIELD(Character, unknown_1976, 1976);
@@ -171,6 +177,7 @@ CHECK_SIZE(Character, 4312);
 
 #define CHARACTER_PLAYED 0x80 /* flags: a player controls it */
 #define CHARACTER_BOSS   0x8000000 /* script_flags: set by the script command SetBoss */
+#define STATE_NONE       (-1) /* stands or walks */
 #define STATE_JUMPING    0
 
 #define SABER_OUT          1 /* saber_flags */
