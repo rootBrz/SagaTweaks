@@ -27,6 +27,9 @@ static void __cdecl Jump(Character *character, int pressed, int held, int flags,
     }
 }
 
+/* As during the fall, which is marked gun_off. */
+static void __cdecl PutSaberAway(Character *character) { character->saber_move = SABER_PUTTING_AWAY; }
+
 static int __cdecl Random(void) { return g_random; }
 
 static void *__cdecl StartAnimation(void *state, int animation)
@@ -82,6 +85,7 @@ int main(void)
     MakeRoom();
     PutJump(ADDR_JUMP, Jump);
     PutJump(ADDR_RANDOM, Random);
+    PutJump(ADDR_FOLLOW_GUN_MARKS, PutSaberAway);
     PutJump(0x0062E650, StartAnimation);
     *(int16_t *)0x007F18C8 = YODA_ID;
     game_players[0] = &g_yoda;
@@ -118,6 +122,17 @@ int main(void)
     }
     assert(fabsf(g_data.jump_move_scale * 1.2f - 1.66f) < 0.0001f);
 
+    Tick(0, 0);
+    FollowGunMarks(&g_yoda);
+    Land();
+    FollowGunMarks(&g_yoda);
+    assert(g_yoda.saber_move == 0); /* a fall between hops */
+    g_yoda.state = STATE_JUMPING + 1;
+    FollowGunMarks(&g_yoda);
+    assert(g_yoda.saber_move == SABER_PUTTING_AWAY); /* anything else, such as riding */
+    g_yoda.saber_move = 0;
+    Land();
+
     Tick(1, 0); /* the player's own jump stays as it is */
     assert(g_yoda.air_animation == ANIMATION_JUMP && g_flags == JUMP_FLAGS);
     Land();
@@ -143,6 +158,9 @@ int main(void)
     Click(BUTTON_LEFT_STICK);
     Tick(0, 0);
     assert(!g_hops && g_yoda.state == STATE_NONE && g_data.jump_move_scale == STOCK_SCALE);
+    FollowGunMarks(&g_yoda);
+    assert(g_yoda.saber_move == SABER_PUTTING_AWAY); /* as in the game when he walks */
+    g_yoda.saber_move = 0;
 
     g_hops = 1;
     g_yoda.flags = 0; /* nobody plays him */

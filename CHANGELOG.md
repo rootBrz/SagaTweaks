@@ -2,6 +2,10 @@
 
 Each release needs a `## <version>` section here matching `VERSION`. The release workflow publishes that section as the GitHub release notes and fails if it is missing.
 
+## Unreleased
+
+- Fixed: Yoda's hops stopped after a few jumps, because a short fall at the end of a spin put his lightsaber away.
+
 ## 3.1
 
 - Restored: Yoda's hops from the first LEGO Star Wars. Click the left stick (T on the keyboard) and with his lightsaber out he spins from jump to jump instead of walking. Click again to walk. Not available on Dagobah in Story and Super Story.

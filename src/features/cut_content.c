@@ -438,6 +438,18 @@ static void __cdecl JumpJedi(Character *character, int pressed, int held, int fl
     }
 }
 
+/* Puts the lightsaber away during animations marked gun_off. */
+#define ADDR_FOLLOW_GUN_MARKS 0x0058DD90
+
+/* A spin that ends above the ground turns into the fall, which is marked: without the lightsaber he would walk on. */
+static void __cdecl FollowGunMarks(Character *character)
+{
+    if (IsYoda(character) && IsPlayed(character) && Hops(character) &&
+        (character->state == STATE_NONE || character->state == STATE_JUMPING))
+        return;
+    CDECL_FN(void, ADDR_FOLLOW_GUN_MARKS, Character *)(character);
+}
+
 /* ===== Drawing the seat ===== */
 
 #define ADDR_DRAW_ATTACHMENT  0x0041E1C0
@@ -586,6 +598,7 @@ static const PatchEntry k_cut_content_patches[] = {
     { SITE(ADDR_HAS_NO_SABERS), HOLDS(0x8B, 0x44, 0x24, 0x04, 0x66, 0x8B, 0x88, 0x64, 0x10, 0x00, 0x00),
       DETOUR(SitsOrHasNoSabers, HAS_NO_SABERS_HEAD, &g_has_no_sabers) },
     { SITE(0x004B364C), CALLS(ADDR_JUMP), CALL_TO(JumpJedi) },
+    { SITE(0x00418F86), CALLS(ADDR_FOLLOW_GUN_MARKS), CALL_TO(FollowGunMarks) },
     { SITE(0x0041F523), CALLS(ADDR_DRAW_CHARACTER), CALL_TO(DrawCharacter) },
     { SITES(k_draws), CALLS(ADDR_DRAW_ATTACHMENTS), CALL_TO(DrawAttachments) },
 };
