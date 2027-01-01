@@ -2,7 +2,7 @@
 
 Each release needs a `## <version>` section here matching `VERSION`. The release workflow publishes that section as the GitHub release notes and fails if it is missing.
 
-## Unreleased
+## 3.1.1
 
 - Fixed: Yoda's hops stopped after a few jumps, because a short fall at the end of a spin put his lightsaber away.
 
